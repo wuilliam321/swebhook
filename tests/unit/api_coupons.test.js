@@ -6,6 +6,8 @@ const axios = require('axios').default;
 const { initializeFirebase } = require('../../src/api/firebase');
 const { lookupCoupon, redeemCoupon } = require('../../src/api/coupons');
 const { localDateTime } = require('../../src/coupons');
+const { createHash } = require('crypto');
+const { COUPONS_SPREADSHEET_ID } = require('../../src/config');
 const headers = ['FECHA_CREACION', 'CUPON', 'TIPO', 'VALOR', 'CLIENTE', 'USADO', 'FECHA_USO', 'FECHA_VENCIMIENTO', 'AUTORIZADO_POR'];
 let rows;
 let claims;
@@ -73,6 +75,30 @@ test('internacional conserva el + y bloquea doble canje incluso con timeout tras
   expect(rows[1][4]).toBe('+51930929572');
   expect(rows[1][5]).toBe('SI');
   expect([...claims.values()][0]).toMatchObject({ phone: '+51930929572', status: 'saved' });
+});
+
+test.each(['51930929572', 51930929572, '+51 (930) 929-572'])('mismos cliente y bloqueo con y sin +; Sheets contiene %s', async stored => {
+  rows[1][4] = stored; writeMode = 'timeoutAfterSave';
+  const bare = await lookupCoupon('SDB-OCT26', '51930929572');
+  const prefixed = await lookupCoupon('SDB-OCT26', '+51930929572');
+  expect(bare).toEqual(prefixed);
+  expect(bare.phone).toBe('+51930929572');
+  const results = await Promise.allSettled([redeemCoupon(bare, 123), redeemCoupon(prefixed, 456)]);
+  expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  expect(rows[1][4]).toBe(stored);
+  expect(rows[1][5]).toBe('SI');
+  expect([...claims.values()]).toHaveLength(1);
+  expect([...claims.values()][0]).toMatchObject({ phone: '+51930929572', status: 'saved' });
+});
+
+test('entrada sin + respeta reserva guardada con la clave internacional anterior', async () => {
+  rows[1][4] = '51930929572';
+  const key = createHash('sha256').update(JSON.stringify([COUPONS_SPREADSHEET_ID, 'SDB-OCT26', '+51930929572'])).digest('hex');
+  claims.set(`7db-adm/couponRedemptions/${key}`, { operationId: 'previous-operation', status: 'saved' });
+  const expected = await lookupCoupon('SDB-OCT26', '51930929572');
+  await expect(redeemCoupon(expected, 123)).rejects.toThrow('registrado');
+  expect(axios.post).not.toHaveBeenCalled();
 });
 
 test('mismo código para teléfonos distintos permite ambos canjes', async () => {

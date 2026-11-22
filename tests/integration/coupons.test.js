@@ -70,7 +70,10 @@ test('flujo completo con código y teléfono normalizados, teclado y resumen', a
 
 test.each([
   ['+51930929572', '+51930929572'],
+  ['51930929572', '+51930929572'],
   ['+51 (930) 929-572', '+51930929572'],
+  ['51 (930) 929-572', '+51930929572'],
+  ['598 99 123 456', '+59899123456'],
   ['+598 99 123 456', '+59899123456']
 ])('confirma y canjea teléfono internacional %s', async (input, phone) => {
   const international = { ...coupon, phone };

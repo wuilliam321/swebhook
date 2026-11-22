@@ -23,8 +23,12 @@ test.each(['0412', '0414', '0416', '0422', '0424', '0426'])('acepta prefijo %s',
 
 test.each([
   ['+51930929572', '+51930929572'],
+  ['51930929572', '+51930929572'],
+  [51930929572, '+51930929572'],
   [' +51 (930) 929-572 ', '+51930929572'],
+  ['51 (930) 929-572', '+51930929572'],
   ['+598 99 123 456', '+59899123456'],
+  ['598 99 123 456', '+59899123456'],
   ['+1 (202) 555-0123', '+12025550123'],
   ['+44 20 7946 0018', '+442079460018'],
   ['+34 911 234 567', '+34911234567'],
@@ -33,7 +37,7 @@ test.each([
   expect(normalizePhone(input)).toBe(expected);
 });
 
-test.each(['51930929572', '930929572', '0051930929572', '+999930929572', '+51', '+51930', '+5193092957200000', '+51930929572 ext 1', 'tel: +51930929572', '+51/930929572', '+51+930929572', '+44 0 20 7946 0018'])('rechaza internacional inválido o ambiguo %s', input => {
+test.each(['930929572', '0051930929572', '+999930929572', '999930929572', '+51', '+51930', '+5193092957200000', '+51930929572 ext 1', 'tel: +51930929572', '+51/930929572', '+51+930929572', '+44 0 20 7946 0018'])('rechaza internacional inválido o ambiguo %s', input => {
   expect(normalizePhone(input)).toBeNull();
 });
 
@@ -62,6 +66,25 @@ test('vencimiento inclusivo hasta medianoche venezolana', () => {
 test('permite código repetido para clientes distintos', () => {
   const other = [...row]; other[4] = '04125028307';
   expect(find([headers, other, row]).row).toBe(3);
+});
+
+test.each(['51930929572', 51930929572, '+51930929572', ' +51 (930) 929-572 '])('normaliza teléfono de Sheets %s y entrada sin +', stored => {
+  const international = [...row]; international[4] = stored;
+  const coupon = findCoupon([headers, international], 'SDB-OCT26', '51930929572', 'America/Caracas', now);
+  expect(coupon.phone).toBe('+51930929572');
+});
+
+test.each(['04165028307', '0416-502-8307', '+584165028307', '584165028307'])('preserva identidad venezolana en Sheets %s', stored => {
+  const venezuelan = [...row]; venezuelan[4] = stored;
+  expect(find([headers, venezuelan]).phone).toBe('04165028307');
+});
+
+test('bloquea duplicados que solo difieren en el formato del teléfono', () => {
+  const first = [...row]; first[4] = '51930929572';
+  const second = [...row]; second[4] = '+51 930 929 572';
+  expect(() => findCoupon([headers, first, second], 'SDB-OCT26', '+51930929572', 'America/Caracas', now)).toThrow('duplicada');
+  const other = [...row]; other[4] = '+584165028307';
+  expect(() => find([headers, row, other])).toThrow('duplicada');
 });
 
 test('bloquea combinación duplicada, inexistente y teléfono sin cero', () => {

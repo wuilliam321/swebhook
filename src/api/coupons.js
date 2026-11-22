@@ -3,7 +3,7 @@ const { createHash, randomUUID } = require('crypto');
 const { COUPONS_SPREADSHEET_ID } = require('../config');
 const { accessToken } = require('./sheetsExpenses');
 const { initializeFirebase } = require('./firebase');
-const { CouponError, normalizeCode, findCoupon, sameCoupon, localDateTime } = require('../coupons');
+const { CouponError, normalizeCode, normalizePhone, findCoupon, sameCoupon, localDateTime } = require('../coupons');
 const { markEffect, logEvent, errorDetails } = require('../conversations');
 
 const baseUrl = `https://sheets.googleapis.com/v4/spreadsheets/${COUPONS_SPREADSHEET_ID}`;
@@ -66,7 +66,7 @@ async function redeemCoupon(expected, userId) {
     } catch (error) {
       logEvent('coupon_write_failed', errorDetails(error));
       const verified = await readSheet();
-      const matches = verified.rows.slice(1).filter(row => normalizeCode(row[1]) === current.code && String(row[4]).trim() === current.phone);
+      const matches = verified.rows.slice(1).filter(row => normalizeCode(row[1]) === current.code && normalizePhone(row[4]) === current.phone);
       saved = matches.length === 1 && matches[0][5] === 'SI' &&
         Math.abs(matches[0][6] - usedAt.serial) < 0.000001 && String(matches[0][8]) === String(userId);
       if (!saved) throw new CouponError('No se pudo confirmar el canje. Quedó bloqueado para evitar un doble uso; revisa la planilla.');

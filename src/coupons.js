@@ -15,9 +15,10 @@ function normalizePhone(input) {
   let phone = text.replace(/[\s()-]/g, '');
   if (phone.startsWith('+58')) phone = `0${phone.slice(3)}`;
   else if (phone.startsWith('58')) phone = `0${phone.slice(2)}`;
-  else if (phone.startsWith('+')) {
-    const international = parsePhoneNumber(phone, { extract: false });
-    return international?.isValid() && international.number === phone ? phone : null;
+  else if (!phone.startsWith('0')) {
+    const canonical = phone.startsWith('+') ? phone : `+${phone}`;
+    const international = parsePhoneNumber(canonical, { extract: false });
+    return international?.isValid() && international.number === canonical ? canonical : null;
   }
   return /^04(?:12|14|16|22|24|26)\d{7}$/.test(phone) ? phone : null;
 }
@@ -51,8 +52,10 @@ function findCoupon(rows, code, phone, timeZone, now = new Date()) {
   if (!HEADERS.every((header, index) => rows[0]?.[index] === header)) {
     throw new CouponError('Los encabezados de Cupones deben coincidir con A:I.');
   }
+  const normalizedPhone = normalizePhone(phone);
+  if (!normalizedPhone) throw new CouponError('El teléfono no tiene un formato válido.');
   const matches = rows.slice(1).map((values, index) => ({ values, row: index + 2 }))
-    .filter(({ values }) => normalizeCode(values[1]) === code && String(values[4]).trim() === phone);
+    .filter(({ values }) => normalizeCode(values[1]) === code && normalizePhone(values[4]) === normalizedPhone);
   if (!matches.length) throw new CouponError('No encontramos un cupón para ese código y teléfono.');
   if (matches.length !== 1) throw new CouponError('La combinación cupón y teléfono está duplicada. Corrige la planilla antes de continuar.');
   const { values, row } = matches[0];
@@ -70,7 +73,7 @@ function findCoupon(rows, code, phone, timeZone, now = new Date()) {
   const expiration = expirationDate(values[7]);
   if (!expiration) throw new CouponError('El cupón no tiene una fecha de vencimiento válida.');
   if (expiration < localDateTime(now, timeZone).date) throw new CouponError('Este cupón está vencido.');
-  return { code, phone, type, value, expiration, row };
+  return { code, phone: normalizedPhone, type, value, expiration, row };
 }
 
 function sameCoupon(first, second) {
