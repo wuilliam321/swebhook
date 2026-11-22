@@ -35,13 +35,13 @@ module.exports = {
         return;
       }
       chatStates[chatId] = { state: 'COUPON_PHONE', code };
-      await sendTelegramMessage(chatId, 'Introduce el teléfono donde llegó el cupón, incluyendo el prefijo. Ejemplo: 04240001122.\n/cancelar para salir.', botToken);
+      await sendTelegramMessage(chatId, 'Introduce el teléfono donde llegó el cupón. Venezuela: 04240001122. Otro país: incluye + y código de país, por ejemplo +51930929572.\n/cancelar para salir.', botToken);
       return;
     }
     if (state.state === 'COUPON_PHONE') {
       const phone = normalizePhone(req.body.message?.text);
       if (!phone) {
-        await sendTelegramMessage(chatId, 'Teléfono inválido. Usa 11 dígitos, por ejemplo 04240001122, o +58 424 000 1122.\n/cancelar para salir.', botToken);
+        await sendTelegramMessage(chatId, 'Teléfono inválido. Venezuela: 04240001122 o +58 424 000 1122. Otro país: usa + y código de país, por ejemplo +51930929572.\n/cancelar para salir.', botToken);
         return;
       }
       let coupon;

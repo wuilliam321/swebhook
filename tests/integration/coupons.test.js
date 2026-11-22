@@ -68,6 +68,23 @@ test('flujo completo con código y teléfono normalizados, teclado y resumen', a
   expect(sent.at(-1).reply_markup).toEqual({ remove_keyboard: true });
 });
 
+test.each([
+  ['+51930929572', '+51930929572'],
+  ['+51 (930) 929-572', '+51930929572'],
+  ['+598 99 123 456', '+59899123456']
+])('confirma y canjea teléfono internacional %s', async (input, phone) => {
+  const international = { ...coupon, phone };
+  lookupCoupon.mockResolvedValue(international);
+  redeemCoupon.mockResolvedValue({ coupon: international, usedAt: '17/11/2026 11:00:00', userId: '1' });
+  await send('/confirmar_cupon'); await reply('OCT26'); await reply(input);
+  expect(lookupCoupon).toHaveBeenCalledWith('SDB-OCT26', phone);
+  expect(session().state.coupon.phone).toBe(phone);
+  await click(0);
+  expect(redeemCoupon).toHaveBeenCalledWith(international, 1);
+  expect(session().state).toBeUndefined();
+  expect(sent.at(-1).text).toContain('usado correctamente');
+});
+
 test.each([0, 1, 2])('/cancelar funciona en paso %s', async step => {
   await send('/confirmar_cupon');
   if (step >= 1) await reply('OCT26');

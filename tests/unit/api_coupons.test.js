@@ -64,6 +64,17 @@ test('dos canjes simultáneos, una sola escritura compartida', async () => {
   expect(axios.post).toHaveBeenCalledTimes(1);
 });
 
+test('internacional conserva el + y bloquea doble canje incluso con timeout tras guardar', async () => {
+  rows[1][4] = '+51930929572'; writeMode = 'timeoutAfterSave';
+  const expected = await lookupCoupon('SDB-OCT26', '+51930929572');
+  const results = await Promise.allSettled([redeemCoupon(expected, 123), redeemCoupon(expected, 456)]);
+  expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  expect(rows[1][4]).toBe('+51930929572');
+  expect(rows[1][5]).toBe('SI');
+  expect([...claims.values()][0]).toMatchObject({ phone: '+51930929572', status: 'saved' });
+});
+
 test('mismo código para teléfonos distintos permite ambos canjes', async () => {
   const other = [...rows[1]]; other[4] = '04125028307'; rows.push(other);
   const first = await lookup();

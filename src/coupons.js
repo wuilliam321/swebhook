@@ -1,3 +1,5 @@
+const parsePhoneNumber = require('libphonenumber-js/max');
+
 const HEADERS = ['FECHA_CREACION', 'CUPON', 'TIPO', 'VALOR', 'CLIENTE', 'USADO', 'FECHA_USO', 'FECHA_VENCIMIENTO', 'AUTORIZADO_POR'];
 class CouponError extends Error {}
 
@@ -13,6 +15,10 @@ function normalizePhone(input) {
   let phone = text.replace(/[\s()-]/g, '');
   if (phone.startsWith('+58')) phone = `0${phone.slice(3)}`;
   else if (phone.startsWith('58')) phone = `0${phone.slice(2)}`;
+  else if (phone.startsWith('+')) {
+    const international = parsePhoneNumber(phone, { extract: false });
+    return international?.isValid() && international.number === phone ? phone : null;
+  }
   return /^04(?:12|14|16|22|24|26)\d{7}$/.test(phone) ? phone : null;
 }
 
