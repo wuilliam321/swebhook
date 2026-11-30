@@ -1,10 +1,11 @@
 const outfitCommand = require('../../../src/commands/outfit');
 const { 
     createOutfitConversationState, 
-    handleOutfitProgress, 
+    handleOutfitProgress,
+    getOutfitPiecePrompt,
     buildOutfitSummary 
 } = require('../../../src/outfit');
-const { sendTelegramMessage } = require('../../../src/api/telegram');
+const { sendTelegramKeyboard } = require('../../../src/api/telegram');
 const { enqueueJob, processCommandQueue, isJobDuplicate } = require('../../../src/queue');
 
 jest.mock('../../../src/outfit');
@@ -35,13 +36,14 @@ describe('Command: Outfit', () => {
     });
 
     test('execute Step 1: should set state and welcome user', async () => {
+        getOutfitPiecePrompt.mockReturnValue({ message: '¿Qué parte quieres agregar?', keyboard: [['Calzado']] });
         createOutfitConversationState.mockReturnValue({ state: 'OUTFIT_COLLECTING', botName: 'testBot' });
 
         await outfitCommand.execute(context);
 
         expect(createOutfitConversationState).toHaveBeenCalledWith('testBot', 'token123');
         expect(context.chatStates[123]).toEqual({ state: 'OUTFIT_COLLECTING', botName: 'testBot' });
-        expect(sendTelegramMessage).toHaveBeenCalledWith(123, expect.stringContaining('Vamos a crear un atuendo'), 'token123');
+        expect(sendTelegramKeyboard).toHaveBeenCalledWith(123, '¿Qué parte quieres agregar?', [['Calzado']], 'token123');
     });
 
     test('execute Step 2: should delegate to handleOutfitProgress', async () => {

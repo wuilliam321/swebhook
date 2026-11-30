@@ -1,9 +1,10 @@
 const { 
     createOutfitConversationState, 
-    handleOutfitProgress, 
+    handleOutfitProgress,
+    getOutfitPiecePrompt,
     buildOutfitSummary 
 } = require('../outfit');
-const { sendTelegramMessage } = require('../api/telegram');
+const { sendTelegramMessage, sendTelegramKeyboard } = require('../api/telegram');
 const { enqueueJob, processCommandQueue, isJobDuplicate } = require('../queue');
 
 /**
@@ -28,11 +29,8 @@ module.exports = {
         if (userCommand === "/outfit") {
             const conversationState = createOutfitConversationState(botName, botToken);
             chatStates[chatId] = conversationState;
-            await sendTelegramMessage(
-                chatId,
-                "🧵 Vamos a crear un atuendo. Ingresa el código de la prenda completa (fullBody) o escribe \"skip\" para combinar piezas separadas.",
-                botToken
-            );
+            const prompt = getOutfitPiecePrompt(conversationState.outfit);
+            await sendTelegramKeyboard(chatId, prompt.message, prompt.keyboard, botToken);
             return;
         }
 
@@ -43,7 +41,9 @@ module.exports = {
                 chatId,
                 text: req.body.message.text,
                 chatStatesRef: chatStates,
-                sendMessage: (message) => sendTelegramMessage(chatId, message, storedBotToken),
+                sendMessage: (message, keyboard) => keyboard
+                    ? sendTelegramKeyboard(chatId, message, keyboard, storedBotToken)
+                    : sendTelegramMessage(chatId, message, storedBotToken),
                 enqueueJob: async (jobPayload) => {
                     const payloadSummary = jobPayload.summary || buildOutfitSummary(jobPayload.pieces || {});
                     const job = {

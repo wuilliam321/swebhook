@@ -10,8 +10,9 @@ const OUTFIT_LABELS = {
   head: 'Accesorio de cabeza'
 };
 
-const OPTIONAL_PROMPT = '¿Quieres agregar prendas opcionales (outerwear, accessories, head)? Responde "si" o "no".';
-const STYLE_INSTRUCTIONS_PROMPT = '¿Necesitas instrucciones de estilo adicionales para el atuendo? Responde "si" o "no".';
+const OPTIONAL_PROMPT = '¿Quieres agregar prendas opcionales?';
+const YES_NO_KEYBOARD = [['Sí', 'No']];
+const STYLE_INSTRUCTIONS_PROMPT = '¿Quieres agregar instrucciones de estilo?';
 const STYLE_INSTRUCTIONS_INPUT_PROMPT = 'Ingresa las instrucciones de estilo separadas por punto y coma (;) o por líneas distintas. También puedes escribir "skip" para omitirlas.';
 
 const SKIP_INPUTS = new Set(['skip', 'omitir', 'ninguno', 'ninguna', 'none', 'omito', 'saltar', 'saltear']);
@@ -26,7 +27,8 @@ function createOutfitConversationState(botName, botToken) {
     outfit: {
       pieces: {},
       useFullBody: null,
-      currentPiece: 'fullBody',
+      currentPiece: null,
+      selectingOptional: false,
       optionalQueue: [...OPTIONAL_OUTFIT_PIECES],
       currentOptionalPiece: null,
       expectingOptionalConfirmation: false,
@@ -38,57 +40,21 @@ function createOutfitConversationState(botName, botToken) {
   };
 }
 
-function getNextRequiredPiece(outfitState) {
-  if (outfitState.useFullBody === null) {
-    return 'fullBody';
-  }
-  if (outfitState.useFullBody === true) {
-    if (!outfitState.pieces.fullBody) {
-      return 'fullBody';
-    }
-    if (!outfitState.pieces.footwear) {
-      return 'footwear';
-    }
-    return null;
-  }
-  if (!outfitState.pieces.upperBody) {
-    return 'upperBody';
-  }
-  if (!outfitState.pieces.lowerBody) {
-    return 'lowerBody';
-  }
-  if (!outfitState.pieces.footwear) {
-    return 'footwear';
-  }
-  return null;
+function getPendingRequiredPieces(outfitState) {
+  const bodyPieces = outfitState.useFullBody === null
+    ? ['fullBody', 'upperBody', 'lowerBody']
+    : outfitState.useFullBody ? ['fullBody'] : ['upperBody', 'lowerBody'];
+  return [...bodyPieces, 'footwear'].filter(key => !outfitState.pieces[key]);
 }
 
-function getRequiredPrompt(pieceKey) {
-  switch (pieceKey) {
-    case 'fullBody':
-      return 'Ingresa el código de la prenda completa (fullBody) o escribe "skip" para combinar piezas separadas.';
-    case 'upperBody':
-      return 'Ingresa el código de la parte superior (upperBody).';
-    case 'lowerBody':
-      return 'Ingresa el código de la parte inferior (lowerBody).';
-    case 'footwear':
-      return 'Ingresa el código del calzado (footwear).';
-    default:
-      return `Ingresa el código para ${pieceKey}.`;
-  }
-}
-
-function getOptionalPrompt(pieceKey) {
-  switch (pieceKey) {
-    case 'outerwear':
-      return 'Ingresa el código de la prenda exterior (outerwear) o escribe "skip" para omitirla.';
-    case 'accessories':
-      return 'Ingresa el código de los accesorios (accessories) o escribe "skip" para omitirlos.';
-    case 'head':
-      return 'Ingresa el código del accesorio de cabeza (head) o escribe "skip" para omitirlo.';
-    default:
-      return `Ingresa el código opcional para ${pieceKey} o escribe "skip".`;
-  }
+function getOutfitPiecePrompt(outfitState) {
+  const keys = outfitState.selectingOptional
+    ? outfitState.optionalQueue : getPendingRequiredPieces(outfitState);
+  const summary = buildOutfitSummary(outfitState.pieces);
+  return {
+    message: `${summary ? `Guardadas: ${summary}\n\n` : ''}¿Qué parte quieres agregar?`,
+    keyboard: [...keys.map(key => [OUTFIT_LABELS[key]]), ...(outfitState.selectingOptional ? [['Listo']] : [])]
+  };
 }
 
 function isSkip(input) {
@@ -179,24 +145,16 @@ async function handleOutfitProgress({
   const lowerInput = rawInput.toLowerCase();
 
   async function promptNextStep() {
-    outfitState.expectingOptionalConfirmation = false;
+    outfitState.currentPiece = null;
     outfitState.currentOptionalPiece = null;
-    const nextPiece = getNextRequiredPiece(outfitState);
-    outfitState.currentPiece = nextPiece;
-    if (nextPiece) {
-      await sendMessage(getRequiredPrompt(nextPiece));
-    } else {
+    if (!outfitState.selectingOptional && getPendingRequiredPieces(outfitState).length === 0) {
       outfitState.expectingOptionalConfirmation = true;
-      await sendMessage(OPTIONAL_PROMPT);
-    }
-  }
-
-  async function moveToNextOptional() {
-    outfitState.currentOptionalPiece = outfitState.optionalQueue.shift() || null;
-    if (outfitState.currentOptionalPiece) {
-      await sendMessage(getOptionalPrompt(outfitState.currentOptionalPiece));
-    } else {
+      await sendMessage(OPTIONAL_PROMPT, YES_NO_KEYBOARD);
+    } else if (outfitState.selectingOptional && outfitState.optionalQueue.length === 0) {
       await finalizeOutfit();
+    } else {
+      const prompt = getOutfitPiecePrompt(outfitState);
+      await sendMessage(prompt.message, prompt.keyboard);
     }
   }
 
@@ -212,25 +170,21 @@ async function handleOutfitProgress({
     if (!requiredOk) {
       outfitState.expectingOptionalConfirmation = false;
       outfitState.currentOptionalPiece = null;
-      outfitState.optionalQueue = [...OPTIONAL_OUTFIT_PIECES];
-      outfitState.currentPiece = getNextRequiredPiece(outfitState);
-      await sendMessage('❗ Faltan piezas obligatorias para generar el atuendo. Continuemos con los datos requeridos.');
-      if (outfitState.currentPiece) {
-        await sendMessage(getRequiredPrompt(outfitState.currentPiece));
-      }
+      outfitState.selectingOptional = false;
+      await promptNextStep();
       return;
     }
 
     if (!skipStylePrompt && !outfitState.styleInstructionsPrompted) {
       outfitState.styleInstructionsPrompted = true;
       outfitState.expectingStyleInstructionsConfirmation = true;
-      await sendMessage(STYLE_INSTRUCTIONS_PROMPT);
+      await sendMessage(STYLE_INSTRUCTIONS_PROMPT, YES_NO_KEYBOARD);
       return;
     }
 
     const summary = buildOutfitSummary(filteredPieces);
-    await sendMessage(`⏳ Generando atuendo con: ${summary || 'las piezas seleccionadas'}. Te avisaré cuando esté listo. 🧵`);
     delete chatStatesRef[chatId];
+    await sendMessage(`⏳ Generando atuendo con: ${summary}.`);
     const jobPayload = {
       pieces: filteredPieces,
       summary,
@@ -254,7 +208,7 @@ async function handleOutfitProgress({
       outfitState.styleInstructions = [];
       await finalizeOutfit({ skipStylePrompt: true });
     } else {
-      await sendMessage('❗ Responde "si" o "no" para continuar.');
+      await sendMessage('Selecciona Sí o No.', YES_NO_KEYBOARD);
     }
     return true;
   }
@@ -276,7 +230,6 @@ async function handleOutfitProgress({
     }
     outfitState.styleInstructions = instructions;
     outfitState.collectingStyleInstructions = false;
-    await sendMessage('✅ Instrucciones de estilo guardadas.');
     await finalizeOutfit({ skipStylePrompt: true });
     return true;
   }
@@ -284,67 +237,58 @@ async function handleOutfitProgress({
   if (outfitState.expectingOptionalConfirmation) {
     if (isAffirmative(lowerInput)) {
       outfitState.expectingOptionalConfirmation = false;
-      await moveToNextOptional();
+      outfitState.selectingOptional = true;
+      await promptNextStep();
     } else if (isNegative(lowerInput) || isSkip(lowerInput)) {
       await finalizeOutfit();
     } else {
-      await sendMessage('❗ Responde "si" o "no" para continuar.');
+      await sendMessage('Selecciona Sí o No.', YES_NO_KEYBOARD);
     }
     return true;
   }
 
-  if (outfitState.currentOptionalPiece) {
-    const optionalKey = outfitState.currentOptionalPiece;
-    if (!rawInput || isSkip(lowerInput)) {
-      await sendMessage(`➡️ ${OUTFIT_LABELS[optionalKey]} omitido.`);
-    } else {
-      outfitState.pieces[optionalKey] = rawInput;
-      await sendMessage(`✅ ${OUTFIT_LABELS[optionalKey]} guardado: ${rawInput}`);
-    }
-    await moveToNextOptional();
-    return true;
-  }
-
-  const targetPiece = outfitState.currentPiece || getNextRequiredPiece(outfitState);
-
+  const targetPiece = outfitState.currentOptionalPiece || outfitState.currentPiece;
   if (!targetPiece) {
-    outfitState.expectingOptionalConfirmation = true;
-    await sendMessage(OPTIONAL_PROMPT);
-    return true;
-  }
-
-  if (targetPiece === 'fullBody') {
-    if (!rawInput) {
-      await sendMessage('❗ Ingresa un código válido para la prenda completa o escribe "skip".');
+    if (outfitState.selectingOptional && (lowerInput === 'listo' || isSkip(lowerInput))) {
+      await finalizeOutfit();
       return true;
     }
-    if (isSkip(lowerInput)) {
-      outfitState.useFullBody = false;
-      delete outfitState.pieces.fullBody;
-      await sendMessage('➡️ Usaremos prendas separadas para la parte superior e inferior.');
+    const availablePieces = outfitState.selectingOptional
+      ? outfitState.optionalQueue : getPendingRequiredPieces(outfitState);
+    const selectedPiece = availablePieces.find(key => OUTFIT_LABELS[key].toLowerCase() === lowerInput);
+    if (!selectedPiece) {
       await promptNextStep();
       return true;
     }
-    outfitState.useFullBody = true;
-    outfitState.pieces.fullBody = rawInput;
-    await sendMessage(`✅ ${OUTFIT_LABELS.fullBody} guardada: ${rawInput}`);
-    await promptNextStep();
+    if (outfitState.selectingOptional) outfitState.currentOptionalPiece = selectedPiece;
+    else outfitState.currentPiece = selectedPiece;
+    await sendMessage(`Ingresa el código: ${OUTFIT_LABELS[selectedPiece]}.`);
     return true;
   }
 
   if (!rawInput || isSkip(lowerInput)) {
-    await sendMessage(`❗ ${OUTFIT_LABELS[targetPiece]} es obligatoria. Ingresa un código válido.`);
+    if (outfitState.currentOptionalPiece) {
+      outfitState.optionalQueue = outfitState.optionalQueue.filter(key => key !== targetPiece);
+      await promptNextStep();
+    } else {
+      await sendMessage(`Ingresa un código válido: ${OUTFIT_LABELS[targetPiece]}.`);
+    }
     return true;
   }
 
   outfitState.pieces[targetPiece] = rawInput;
-  await sendMessage(`✅ ${OUTFIT_LABELS[targetPiece]} guardada: ${rawInput}`);
+  if (targetPiece === 'fullBody') outfitState.useFullBody = true;
+  if (targetPiece === 'upperBody' || targetPiece === 'lowerBody') outfitState.useFullBody = false;
+  if (outfitState.currentOptionalPiece) {
+    outfitState.optionalQueue = outfitState.optionalQueue.filter(key => key !== targetPiece);
+  }
   await promptNextStep();
   return true;
 }
 
 module.exports = {
   createOutfitConversationState,
+  getOutfitPiecePrompt,
   handleOutfitProgress,
   buildOutfitSummary,
   normalizeBase64Image,
