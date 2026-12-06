@@ -184,7 +184,6 @@ async function handleOutfitProgress({
 
     const summary = buildOutfitSummary(filteredPieces);
     delete chatStatesRef[chatId];
-    await sendMessage(`⏳ Generando atuendo con: ${summary}.`);
     const jobPayload = {
       pieces: filteredPieces,
       summary,
@@ -195,7 +194,8 @@ async function handleOutfitProgress({
         styleInstructions: [...outfitState.styleInstructions]
       };
     }
-    await enqueueJob(jobPayload);
+    const queued = await enqueueJob(jobPayload);
+    if (queued !== false) await sendMessage(`⏳ Generando atuendo con: ${summary}.`);
   }
 
   if (outfitState.expectingStyleInstructionsConfirmation) {
@@ -208,7 +208,7 @@ async function handleOutfitProgress({
       outfitState.styleInstructions = [];
       await finalizeOutfit({ skipStylePrompt: true });
     } else {
-      await sendMessage('Selecciona Sí o No.', YES_NO_KEYBOARD);
+      await sendMessage('⚠️ Selecciona Sí o No.', YES_NO_KEYBOARD);
     }
     return true;
   }
@@ -225,7 +225,7 @@ async function handleOutfitProgress({
       .map(instruction => instruction.trim())
       .filter(Boolean);
     if (instructions.length === 0) {
-      await sendMessage('❗ Ingresa al menos una instrucción de estilo o escribe "skip" para omitirlas.');
+      await sendMessage('⚠️ Ingresa al menos una instrucción de estilo o escribe "skip" para omitirlas.');
       return true;
     }
     outfitState.styleInstructions = instructions;
@@ -242,7 +242,7 @@ async function handleOutfitProgress({
     } else if (isNegative(lowerInput) || isSkip(lowerInput)) {
       await finalizeOutfit();
     } else {
-      await sendMessage('Selecciona Sí o No.', YES_NO_KEYBOARD);
+      await sendMessage('⚠️ Selecciona Sí o No.', YES_NO_KEYBOARD);
     }
     return true;
   }
@@ -271,7 +271,7 @@ async function handleOutfitProgress({
       outfitState.optionalQueue = outfitState.optionalQueue.filter(key => key !== targetPiece);
       await promptNextStep();
     } else {
-      await sendMessage(`Ingresa un código válido: ${OUTFIT_LABELS[targetPiece]}.`);
+      await sendMessage(`⚠️ Ingresa un código válido: ${OUTFIT_LABELS[targetPiece]}.`);
     }
     return true;
   }

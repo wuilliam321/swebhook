@@ -55,7 +55,7 @@ async function sendErrorNotice(chatId, message, token, reference) {
   }
   if (pendingNotices.has(key) || sentReferences.has(key)) return;
   const notice = { key, chatId, token, reference, attempts: 0,
-    text: `⚠️ ${message}\nReferencia: ${reference}` };
+    text: `${/^(?:⚠️|❌|✅)/u.test(message) ? message : `❌ ${message}`}\nReferencia: ${reference}` };
   pendingNotices.set(key, notice);
   await deliver(notice);
 }

@@ -1,6 +1,6 @@
 const casheaAbonosCommand = require('../../../src/commands/casheaAbonos');
 const { hasPendingCasheaAbonosJob, enqueueJob, processCommandQueue } = require('../../../src/queue');
-const { sendTelegramMessage } = require('../../../src/api/telegram');
+const { sendTelegramNotice } = require('../../../src/api/telegram');
 
 jest.mock('../../../src/queue');
 jest.mock('../../../src/api/telegram');
@@ -41,7 +41,7 @@ describe('Command: Cashea Abonos', () => {
             botToken: 'token123'
         });
         expect(context.chatStates[123]).toBeUndefined();
-        expect(sendTelegramMessage).toHaveBeenCalledWith(123, expect.stringContaining('Consultando Cashea Abonos BNC'), 'token123');
+        expect(sendTelegramNotice).toHaveBeenCalledWith(123, expect.stringContaining('Consultando Cashea Abonos BNC'), 'token123');
         expect(processCommandQueue).toHaveBeenCalled();
     });
 
@@ -51,7 +51,7 @@ describe('Command: Cashea Abonos', () => {
         await casheaAbonosCommand.execute(context);
 
         expect(enqueueJob).not.toHaveBeenCalled();
-        expect(sendTelegramMessage).toHaveBeenCalledWith(123, expect.stringContaining('Ya hay una consulta de Cashea Abonos en proceso'), 'token123');
+        expect(sendTelegramNotice).toHaveBeenCalledWith(123, expect.stringContaining('Ya hay una consulta de Cashea Abonos en proceso'), 'token123');
         expect(processCommandQueue).not.toHaveBeenCalled();
     });
 });

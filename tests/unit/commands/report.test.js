@@ -1,6 +1,6 @@
 const reportCommand = require('../../../src/commands/report');
 const { enqueueJob, processCommandQueue, isJobDuplicate } = require('../../../src/queue');
-const { sendTelegramMessage } = require('../../../src/api/telegram');
+const { sendTelegramMessage, sendTelegramNotice } = require('../../../src/api/telegram');
 
 jest.mock('../../../src/queue');
 jest.mock('../../../src/api/telegram');
@@ -51,7 +51,7 @@ describe('Command: Report', () => {
             originalMessageText: '/report 3'
         }));
         expect(context.chatStates[123]).toBeUndefined();
-        expect(sendTelegramMessage).toHaveBeenCalledWith(123, expect.stringContaining('generando tu reporte'), 'token123');
+        expect(sendTelegramNotice).toHaveBeenCalledWith(123, expect.stringContaining('generando tu reporte'), 'token123');
         expect(processCommandQueue).toHaveBeenCalled();
     });
 
@@ -74,6 +74,6 @@ describe('Command: Report', () => {
         await reportCommand.execute(context);
 
         expect(enqueueJob).not.toHaveBeenCalled();
-        expect(sendTelegramMessage).toHaveBeenCalledWith(123, expect.stringContaining('Ya hay una solicitud de reporte para este período'), 'token123');
+        expect(sendTelegramNotice).toHaveBeenCalledWith(123, expect.stringContaining('Ya hay una solicitud de reporte para este período'), 'token123');
     });
 });

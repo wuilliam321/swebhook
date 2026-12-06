@@ -2,7 +2,7 @@ const { enqueueJob, processCommandQueue } = require('../queue');
 const { sendTelegramKeyboard, removeTelegramKeyboard } = require('../api/telegram');
 const { getReminders } = require('../api/firebase');
 const { getEmployees } = require('../api/reimbursement');
-const { logEvent, errorDetails } = require('../conversations');
+const { logEvent, errorDetails, conversationContext, rememberAttendance } = require('../conversations');
 const { sendErrorNotice, failureReason } = require('../api/errorNotices');
 
 const STORES = [
@@ -68,17 +68,20 @@ async function finishAsistencia(chatId, chatState, storedBotToken, chatStates) {
         originalMessageText: `/marcar ${nombre} ${tienda} ${accion}`
     };
 
+    const context = conversationContext.getStore();
+    job.attendanceMessageId = context?.inputPrompt?.messageId;
+    rememberAttendance(context?.inputPrompt, { nombre, tienda });
     enqueueJob(job);
     delete chatStates[chatId];
     logEvent('attendance_queued');
+    processCommandQueue();
+    if (context?.inputPrompt) return;
 
     try {
         await removeTelegramKeyboard(chatId, `⏳ Guardando asistencia de ${nombre}…`, storedBotToken);
     } catch (error) {
         logEvent('attendance_progress_notification_failed', errorDetails(error));
         await sendErrorNotice(chatId, `Falló el aviso de recepción: ${failureReason(error)}. Tu asistencia quedó en cola; ese fallo no cancela su procesamiento. No la repitas.`, storedBotToken);
-    } finally {
-        processCommandQueue();
     }
 }
 
@@ -153,7 +156,7 @@ module.exports = {
         // --- Step 4: Action Selection ---
         if (chatState.state === "WAITING_FOR_ASISTENCIA_ACTION") {
             if (!ACTIONS.flat().includes(userCommand)) {
-                await sendTelegramKeyboard(chatId, "Selecciona una acción de la lista.", ACTIONS, storedBotToken);
+                await sendTelegramKeyboard(chatId, "⚠️ Selecciona una acción de la lista.", ACTIONS, storedBotToken);
                 return;
             }
             chatState.accion = userCommand;
@@ -173,7 +176,7 @@ module.exports = {
         if (chatState.state === 'WAITING_FOR_OPENING' || chatState.state === 'WAITING_FOR_CLOSING') {
             const isOpening = chatState.state === 'WAITING_FOR_OPENING';
             if (userCommand !== '✅ Sí' && userCommand !== '❌ No') {
-                await sendTelegramKeyboard(chatId, 'Selecciona Sí o No.', YES_NO_ANSWERS, storedBotToken);
+                await sendTelegramKeyboard(chatId, '⚠️ Selecciona Sí o No.', YES_NO_ANSWERS, storedBotToken);
                 return;
             }
             const answer = userCommand === '✅ Sí' ? 'Sí' : 'No';

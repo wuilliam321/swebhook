@@ -1,5 +1,6 @@
 const { hasPendingCierreJob, enqueueJob, processCommandQueue } = require('../queue');
-const { sendTelegramMessage } = require('../api/telegram');
+const { sendTelegramNotice } = require('../api/telegram');
+const { markEffect } = require('../conversations');
 
 /**
  * Command to calculate closure (cierre) of transactions.
@@ -24,7 +25,8 @@ module.exports = {
 
             // Check if there's already a cierre job for THIS account processing or queued
             if (hasPendingCierreJob(account)) {
-                await sendTelegramMessage(
+                markEffect('queued');
+                await sendTelegramNotice(
                     chatId,
                     `⏳ Ya hay una solicitud de cierre para "${account}" en proceso. Por favor espera a que termine.`,
                     botToken
@@ -48,13 +50,15 @@ module.exports = {
             }
 
             const capitalizedAccount = account.charAt(0).toUpperCase() + account.slice(1);
-            await sendTelegramMessage(
+            await sendTelegramNotice(
                 chatId, 
                 `⏳ Calculando cierre de PagoMóvil ${capitalizedAccount} en BBVA Provincial. Te avisaré cuando esté listo. 🏦`, 
                 botToken
             );
 
             processCommandQueue(); // Kick off processing if not already running
+        } else {
+            await sendTelegramNotice(chatId, '⚠️ Cuenta no válida. Usa /cierre_wuilliam o /cierre_gilza.', botToken);
         }
     }
 };

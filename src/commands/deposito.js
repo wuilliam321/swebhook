@@ -1,5 +1,6 @@
 const { enqueueJob, processCommandQueue, isJobDuplicate } = require('../queue');
-const { sendTelegramMessage } = require('../api/telegram');
+const { sendTelegramMessage, sendTelegramNotice } = require('../api/telegram');
+const { markEffect } = require('../conversations');
 
 /**
  * Command to query deposit information by product code.
@@ -46,17 +47,19 @@ module.exports = {
             };
 
             if (isJobDuplicate(job)) {
-                await sendTelegramMessage(chatId, `⏳ Ya hay una consulta de depósito para el producto "${productCode}" en proceso.`, storedBotToken);
+                delete chatStates[chatId];
+                markEffect('queued');
+                await sendTelegramNotice(chatId, `⏳ Ya hay una consulta de depósito para el producto "${productCode}" en proceso.`, storedBotToken);
                 return;
             }
 
-            await sendTelegramMessage(chatId, `⏳ Consultando información de depósito para el código "${productCode}". Te informaremos cuando esté listo.`, storedBotToken);
-
             enqueueJob(job);
             delete chatStates[chatId];
+            await sendTelegramNotice(chatId, `⏳ Consultando información de depósito para el código "${productCode}". Te informaremos cuando esté listo.`, storedBotToken);
+
             processCommandQueue();
         } else {
-            await sendTelegramMessage(chatId, "❗ Por favor, ingresa un código de producto válido.", storedBotToken);
+            await sendTelegramMessage(chatId, "⚠️ Por favor, ingresa un código de producto válido.", storedBotToken);
         }
     }
 };

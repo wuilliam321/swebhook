@@ -63,21 +63,15 @@ describe('Command: Outfit', () => {
         context.userCommand = 'final';
         context.chatStates[123] = { state: 'OUTFIT_COLLECTING', botToken: 'token123' };
         
-        // Capture the enqueueJob callback
-        let capturedEnqueueJob;
-        handleOutfitProgress.mockImplementation(async (args) => {
-            capturedEnqueueJob = args.enqueueJob;
-        });
-
-        await outfitCommand.execute(context);
-
         const jobPayload = {
             pieces: { fullBody: 'ABC' },
             useFullBody: true
         };
         buildOutfitSummary.mockReturnValue('Outfit Summary');
-
-        await capturedEnqueueJob(jobPayload);
+        handleOutfitProgress.mockImplementation(async args => {
+            await args.enqueueJob(jobPayload);
+        });
+        await outfitCommand.execute(context);
 
         expect(enqueueJob).toHaveBeenCalledWith(expect.objectContaining({
             jobType: 'outfit',

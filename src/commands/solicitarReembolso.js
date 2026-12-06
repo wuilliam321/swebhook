@@ -1,6 +1,6 @@
-const { sendTelegramMessage, sendTelegramKeyboard, removeTelegramKeyboard } = require('../api/telegram');
+const { sendTelegramMessage, sendTelegramNotice, sendTelegramKeyboard, removeTelegramKeyboard } = require('../api/telegram');
 const { downloadPhoto, getOptions, extractReceipt, uploadReceipt, appendReimbursement, normalizeDate, normalizeAmount, canonical } = require('../api/reimbursement');
-const { markEffect, logEvent, errorDetails } = require('../conversations');
+const { markEffect, logEvent, errorDetails, conversationContext, serial } = require('../conversations');
 const { sendErrorNotice, failureReason } = require('../api/errorNotices');
 
 const commandName = '/solicitar_reembolso';
@@ -60,12 +60,12 @@ async function saveReimbursement(chatId, state, chatStates) {
         await appendReimbursement(draft, state.imageUrl);
         saved = true;
         if (chatStates[chatId] === state) delete chatStates[chatId];
-        await sendTelegramMessage(chatId, `Reembolso de ${draft.employee}: recibimos tu solicitud. Te haremos el reembolso a la brevedad posible.`, botToken);
+        await sendTelegramNotice(chatId, `✅ Reembolso de ${draft.employee}: solicitud registrada. Te haremos el reembolso a la brevedad posible.`, botToken);
     } catch (error) {
         if (chatStates[chatId] === state) delete chatStates[chatId];
         logEvent('reimbursement_save_failed', { saved, ...errorDetails(error) });
-        const outcome = saved ? 'Tu solicitud de reembolso sí quedó registrada. Falló la confirmación.'
-            : 'No pude confirmar el registro del reembolso. Revisa la planilla antes de enviar otra solicitud.';
+        const outcome = saved ? '✅ Tu solicitud de reembolso sí quedó registrada. ⚠️ Falló la confirmación.'
+            : '⚠️ No pude confirmar el registro del reembolso. Revisa la planilla antes de enviar otra solicitud.';
         await sendErrorNotice(chatId, `${outcome} ${failureReason(error, 'el servicio de registro')}. No se repetirá automáticamente.`, botToken);
     }
 }
@@ -92,9 +92,16 @@ async function processPhoto(chatId, fileId, caption, botToken, chatStates) {
         if (state.employeeReady) await advance(chatId, state, chatStates);
     } catch (error) {
         if (chatStates[chatId] !== (state || pendingState)) return;
-        chatStates[chatId] = { state: waitingPhoto, botToken };
+        const retryState = { state: waitingPhoto, botToken };
+        chatStates[chatId] = retryState;
+        const context = conversationContext.getStore();
+        if (context && context.session.operationId === context.operationId) context.session.prompt = context.inputPrompt;
         logEvent('reimbursement_processing_failed', errorDetails(error));
         await sendErrorNotice(chatId, `No pude procesar el comprobante: ${failureReason(error)}. No se registró una solicitud de reembolso. Vuelve a enviar /solicitar_reembolso y adjunta la foto.`, botToken);
+        await serial(conversationContext.getStore().session, async () => {
+            if (chatStates[chatId] !== retryState || retryState.state !== waitingPhoto) return;
+            await sendTelegramMessage(chatId, 'Adjunta una foto del comprobante del pago que deseas reembolsar.', botToken);
+        });
     }
 }
 
@@ -104,7 +111,7 @@ module.exports = {
         const current = chatStates[chatId];
         if (userCommand === commandName) {
             if (current?.state === processing) {
-                await sendTelegramMessage(chatId, 'Tu comprobante sigue en proceso.', current.botToken || botToken);
+                await sendTelegramNotice(chatId, '⏳ Tu comprobante sigue en proceso.', current.botToken || botToken);
                 return;
             }
             chatStates[chatId] = { state: waitingPhoto, botToken };
@@ -116,10 +123,10 @@ module.exports = {
         if (current.state === waitingPhoto) {
             const photo = req.body.message.photo?.at(-1);
             if (!photo?.file_id) {
-                await sendTelegramMessage(chatId, 'Adjunta una foto del comprobante.', token);
+                await sendTelegramMessage(chatId, '⚠️ Adjunta una foto del comprobante.', token);
                 return;
             }
-            await sendTelegramMessage(chatId, 'Comprobante recibido. Estoy registrando la solicitud.', token);
+            await sendTelegramNotice(chatId, '⏳ Comprobante recibido. Estoy procesando la solicitud.', token);
             current.state = processing;
             markEffect('background');
             processPhoto(chatId, photo.file_id, req.body.message.caption, token, chatStates)
@@ -127,35 +134,35 @@ module.exports = {
             return;
         }
         if (current.state === processing) {
-            await sendTelegramMessage(chatId, 'Tu comprobante sigue en proceso.', token);
+            await sendTelegramNotice(chatId, '⏳ Tu comprobante sigue en proceso.', token);
             return;
         }
         if (current.state === 'WAITING_REIMBURSEMENT_DATE') {
             current.draft.date = normalizeDate(userCommand);
             if (!current.draft.date) {
-                await sendTelegramMessage(chatId, 'Fecha inválida. Responde DD/MM/YYYY.', token);
+                await sendTelegramMessage(chatId, '⚠️ Fecha inválida. Responde DD/MM/YYYY.', token);
                 return;
             }
         } else if (current.state === 'WAITING_REIMBURSEMENT_AMOUNT') {
             const value = amountAndCurrency(userCommand);
             if (!value) {
-                await sendTelegramMessage(chatId, 'Monto inválido. Responde USD 25.50 o VES 1000.00.', token);
+                await sendTelegramMessage(chatId, '⚠️ Monto inválido. Responde USD 25.50 o VES 1000.00.', token);
                 return;
             }
             Object.assign(current.draft, value);
         } else if (current.state === 'WAITING_REIMBURSEMENT_REASON') {
             current.draft.reason = canonical(userCommand, current.reasons);
             if (!current.draft.reason) {
-                await sendTelegramMessage(chatId, 'Selecciona un motivo de la lista.', token);
+                await sendTelegramMessage(chatId, '⚠️ Selecciona un motivo de la lista.', token);
                 return;
             }
         } else if (current.state === 'WAITING_REIMBURSEMENT_EMPLOYEE') {
             const employee = canonical(userCommand, current.employees);
             if (!employee) {
-                await sendTelegramMessage(chatId, 'Selecciona una empleada(o) de la lista.', token);
+                await sendTelegramMessage(chatId, '⚠️ Selecciona una empleada(o) de la lista.', token);
                 return;
             }
-            await removeTelegramKeyboard(chatId, 'Registrando solicitud.', token);
+            await removeTelegramKeyboard(chatId, '⏳ Registrando solicitud.', token);
             if (chatStates[chatId] !== current) return;
             current.draft.employee = employee;
             current.state = processing;

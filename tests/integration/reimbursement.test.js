@@ -22,6 +22,7 @@ jest.mock('../../src/api/sheetsExpenses', () => ({
 jest.mock('../../src/api/telegram', () => ({
     updateTelegramPrompt: jest.fn().mockResolvedValue(),
     sendTelegramMessage: jest.fn().mockResolvedValue({ success: true }),
+    sendTelegramNotice: jest.fn().mockResolvedValue({ success: true }),
     sendTelegramKeyboard: jest.fn().mockResolvedValue({ success: true }),
     removeTelegramKeyboard: jest.fn().mockResolvedValue({ success: true })
 }));
@@ -31,7 +32,7 @@ const SftpClient = require('ssh2-sftp-client');
 const app = require('../../src/app');
 const { sessionFor, sessions, updates, promptFor } = require('../../src/conversations');
 const chatStates = new Proxy({}, { get: () => sessionFor('telegram-token', chatId, chatId).state });
-const { sendTelegramMessage, sendTelegramKeyboard, removeTelegramKeyboard } = require('../../src/api/telegram');
+const { sendTelegramMessage, sendTelegramNotice, sendTelegramKeyboard, removeTelegramKeyboard } = require('../../src/api/telegram');
 
 const chatId = 725;
 const cacheDuration = 24 * 60 * 60 * 1000;
@@ -129,9 +130,9 @@ test('registra comprobante, datos extraídos y URL en Reembolsos; confirma al us
         [{ sheetId: 1459055439, rowIndex: 1, columnIndex: 11 }, { stringValue: 'Rosario' }]
     ]);
     expect(chatStates[chatId]).toBeUndefined();
-    expect(removeTelegramKeyboard).toHaveBeenCalledWith(chatId, 'Registrando solicitud.', 'telegram-token');
+    expect(removeTelegramKeyboard).toHaveBeenCalledWith(chatId, '⏳ Registrando solicitud.', 'telegram-token');
     expect(removeTelegramKeyboard.mock.invocationCallOrder[0]).toBeLessThan(axios.post.mock.invocationCallOrder.at(-1));
-    expect(sendTelegramMessage).toHaveBeenCalledWith(chatId, expect.stringContaining('a la brevedad posible'), 'telegram-token');
+    expect(sendTelegramNotice).toHaveBeenCalledWith(chatId, expect.stringContaining('a la brevedad posible'), 'telegram-token');
 
     for (const elapsed of [cacheDuration - 1, cacheDuration + 1]) {
         now += elapsed;

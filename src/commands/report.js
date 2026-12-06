@@ -1,5 +1,6 @@
 const { enqueueJob, processCommandQueue, isJobDuplicate } = require('../queue');
-const { sendTelegramMessage } = require('../api/telegram');
+const { sendTelegramMessage, sendTelegramNotice } = require('../api/telegram');
+const { markEffect } = require('../conversations');
 
 /**
  * Command to generate financial reports.
@@ -60,18 +61,20 @@ module.exports = {
             };
 
             if (isJobDuplicate(job)) {
-                await sendTelegramMessage(chatId, `⏳ Ya hay una solicitud de reporte para este período en proceso. Por favor espera.`, storedBotToken);
+                delete chatStates[chatId];
+                markEffect('queued');
+                await sendTelegramNotice(chatId, `⏳ Ya hay una solicitud de reporte para este período en proceso. Por favor espera.`, storedBotToken);
                 return;
             }
 
-            // Feedback to user
-            await sendTelegramMessage(chatId, "⏳ Estamos generando tu reporte. Te lo enviaremos en cuanto esté listo. 🔒", storedBotToken);
-
             enqueueJob(job);
             delete chatStates[chatId];
+            // Feedback to user
+            await sendTelegramNotice(chatId, "⏳ Estamos generando tu reporte. Te lo enviaremos en cuanto esté listo. 🔒", storedBotToken);
+
             processCommandQueue();
         } else {
-            await sendTelegramMessage(chatId, "❗ Por favor, responde con un número entre 0 y 6 para seleccionar el período del reporte.", storedBotToken);
+            await sendTelegramMessage(chatId, "⚠️ Por favor, responde con un número entre 0 y 6 para seleccionar el período del reporte.", storedBotToken);
         }
     }
 };

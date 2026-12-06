@@ -3,30 +3,24 @@ const { exec } = require('child_process');
 // Extract bot name from commands with format /command@botname
 function extractBotName(command) {
     if (!command) return null;
-    const atIndex = command.indexOf('@');
-    if (atIndex !== -1) {
-        return command.substring(atIndex + 1).toLowerCase();
-    }
-    return null;
+    return command.match(/^\/[^\s@]+@([^\s]+)/)?.[1].toLowerCase() || null;
 }
 
 // Extract base command from /command@botname or /command_bot format
 function extractBaseCommand(command) {
-    if (!command) return command;
+    if (!command?.startsWith('/')) return command;
 
     // Check for @botname format
-    const atIndex = command.indexOf('@');
-    if (atIndex !== -1) {
-        command = command.substring(0, atIndex);
-    }
+    const [, head, tail] = command.match(/^(\S+)([\s\S]*)$/);
+    const base = head.replace(/@[^\s]+$/, '');
 
     // Check for _bot suffix
     const botSuffix = "_bot";
-    if (command.endsWith(botSuffix)) {
-        return command.substring(0, command.length - botSuffix.length);
+    if (base.endsWith(botSuffix)) {
+        return base.substring(0, base.length - botSuffix.length) + tail;
     }
 
-    return command;
+    return base + tail;
 }
 
 // Escape special characters for MarkdownV2

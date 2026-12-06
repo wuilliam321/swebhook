@@ -22,7 +22,7 @@ test('aviso de error no reemplaza botones ni la pregunta vigente, ni se repite p
   });
   expect(axios.post).toHaveBeenCalledTimes(1);
   expect(axios.post).toHaveBeenCalledWith(expect.stringContaining('/sendMessage'), {
-    chat_id: 1, text: '⚠️ Falló la pregunta. No se guardó nada.\nReferencia: 30'
+    chat_id: 1, text: '❌ Falló la pregunta. No se guardó nada.\nReferencia: 30'
   }, { timeout: 15000 });
   expect(session.prompt).toBe(prompt);
 });

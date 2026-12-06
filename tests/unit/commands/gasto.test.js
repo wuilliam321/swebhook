@@ -1,6 +1,6 @@
 const gastoCommand = require('../../../src/commands/gasto');
 const { enqueueJob, processCommandQueue, isJobDuplicate } = require('../../../src/queue');
-const { sendTelegramMessage } = require('../../../src/api/telegram');
+const { sendTelegramMessage, sendTelegramNotice } = require('../../../src/api/telegram');
 
 jest.mock('../../../src/queue');
 jest.mock('../../../src/api/telegram');
@@ -72,7 +72,7 @@ describe('Command: Gasto', () => {
             spending: '100 lunch source:999'
         }));
         expect(context.chatStates[123]).toBeUndefined();
-        expect(sendTelegramMessage).toHaveBeenCalledWith(123, expect.stringContaining('encolado'), 'token123');
+        expect(sendTelegramNotice).toHaveBeenCalledWith(123, expect.stringContaining('encolado'), 'token123');
     });
 
     test('execute Step 2: should handle voice message', async () => {
@@ -87,7 +87,7 @@ describe('Command: Gasto', () => {
             fileId: 'voice123',
             mediaType: 'voice'
         }));
-        expect(sendTelegramMessage).toHaveBeenCalledWith(123, expect.stringContaining('multimedia recibido'), 'token123');
+        expect(sendTelegramNotice).toHaveBeenCalledWith(123, expect.stringContaining('multimedia recibido'), 'token123');
     });
 
     test('execute Step 2: should handle photo without caption (ask for text)', async () => {

@@ -1,6 +1,6 @@
 const depositoCommand = require('../../../src/commands/deposito');
 const { enqueueJob, processCommandQueue, isJobDuplicate } = require('../../../src/queue');
-const { sendTelegramMessage } = require('../../../src/api/telegram');
+const { sendTelegramMessage, sendTelegramNotice } = require('../../../src/api/telegram');
 
 jest.mock('../../../src/queue');
 jest.mock('../../../src/api/telegram');
@@ -52,7 +52,7 @@ describe('Command: Deposito', () => {
             originalMessageText: 'PROD123'
         }));
         expect(context.chatStates[123]).toBeUndefined();
-        expect(sendTelegramMessage).toHaveBeenCalledWith(123, expect.stringContaining('Consultando información de depósito'), 'token123');
+        expect(sendTelegramNotice).toHaveBeenCalledWith(123, expect.stringContaining('Consultando información de depósito'), 'token123');
         expect(processCommandQueue).toHaveBeenCalled();
     });
 
@@ -64,6 +64,6 @@ describe('Command: Deposito', () => {
         await depositoCommand.execute(context);
 
         expect(enqueueJob).not.toHaveBeenCalled();
-        expect(sendTelegramMessage).toHaveBeenCalledWith(123, expect.stringContaining('Ya hay una consulta de depósito para el producto'), 'token123');
+        expect(sendTelegramNotice).toHaveBeenCalledWith(123, expect.stringContaining('Ya hay una consulta de depósito para el producto'), 'token123');
     });
 });

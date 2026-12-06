@@ -65,7 +65,7 @@ test('flujo completo con código y teléfono normalizados, teclado y resumen', a
   expect(session().state).toBeUndefined();
   expect(sent.at(-1).text).toContain('usado correctamente');
   expect(sent.at(-1).text).not.toContain('Autorizado por');
-  expect(sent.at(-1).reply_markup).toEqual({ remove_keyboard: true });
+  expect(sent.at(-1).reply_markup).toEqual({ remove_keyboard: true, selective: true });
 });
 
 test.each([
@@ -143,21 +143,23 @@ test('botón ajeno y antiguo no canjean; doble clic solo canjea una vez', async 
   const old = session().prompt;
   await click(0, 2, old);
   expect(redeemCoupon).not.toHaveBeenCalled();
-  await send('/confirmar_cupon');
+  await send('/cancelar');
   await click(0, 1, old);
   expect(redeemCoupon).not.toHaveBeenCalled();
+  await send('/confirmar_cupon');
   await reply('OCT26'); await reply('04165028307');
   const current = session().prompt;
   await Promise.all([click(0, 1, current), click(0, 1, current)]);
   expect(redeemCoupon).toHaveBeenCalledTimes(1);
 });
 
-test('otro comando descarta cupón y su confirmación', async () => {
+test('otro comando conserva cupón y permite confirmar su hilo', async () => {
   await ready(); const old = session().prompt;
   await send('/consulta_codigo');
+  const lookup = session();
   await click(0, 1, old);
-  expect(redeemCoupon).not.toHaveBeenCalled();
-  expect(session().state.state).not.toBe('COUPON_CONFIRM');
+  expect(redeemCoupon).toHaveBeenCalledTimes(1);
+  expect(lookup.state.state).toBe('WAITING_FOR_PRODUCT_CODE');
 });
 
 test('usuarios y chats mantienen sesiones separadas', async () => {

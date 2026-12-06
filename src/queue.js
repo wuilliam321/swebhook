@@ -1,11 +1,11 @@
-const { conversationContext, errorDetails, markEffect } = require('./conversations');
+const { conversationContext, errorDetails, markEffect, updateAttendance } = require('./conversations');
 const { sendErrorNotice, failureReason } = require('./api/errorNotices');
 const { TELEGRAM_TOKEN } = require('./config');
 const { callPagoMovilAPI, callCierreAPI, callCasheaAbonosAPI } = require('./api/pagoMovil');
 const { callSpendingAPI } = require('./api/spending');
 const { callSalesReportAPI, callOutfitGeneratorAPI, callProductLookupAPI, callDepositoLookupAPI } = require('./api/inventory');
 const { callAsistenciaAPI } = require('./api/asistencia');
-const { sendTelegramMessage, sendOutfitPhoto, sendProductDetails, sendDepositoDetails } = require('./api/telegram');
+const { sendAttendanceResult, sendTelegramMessage, sendOutfitPhoto, sendProductDetails, sendDepositoDetails } = require('./api/telegram');
 const { buildOutfitSummary, normalizeBase64Image } = require('./outfit'); // Assuming moved to src/outfit.js
 
 const commandQueue = [];
@@ -26,6 +26,11 @@ function isJobDuplicate(job) {
         if (!j || j.jobType !== job.jobType) return false;
         const userId = job.userId || conversationContext.getStore()?.userId;
         if (userId && j.userId && userId !== j.userId) return false;
+        const context = conversationContext.getStore();
+        const chatId = job.chatId ?? context?.chatId;
+        const bot = (job.botToken || context?.bot)?.split(':')[0];
+        if (chatId !== undefined && j.chatId !== undefined && chatId !== j.chatId) return false;
+        if (bot && j.botToken && bot !== j.botToken.split(':')[0]) return false;
 
         switch (job.jobType) {
             case 'pagomovil':
@@ -40,7 +45,8 @@ function isJobDuplicate(job) {
             case 'deposito_lookup':
                 return j.code === job.code;
             case 'outfit':
-                return JSON.stringify(j.pieces) === JSON.stringify(job.pieces);
+                return JSON.stringify(j.pieces) === JSON.stringify(job.pieces) &&
+                    JSON.stringify(j.userPreferences || {}) === JSON.stringify(job.userPreferences || {});
             default:
                 return j.originalMessageText === job.originalMessageText;
         }
@@ -79,10 +85,9 @@ function hasPendingCasheaAbonosJob(account) {
 
 function parseCasheaTotal(message) {
     const today = new Date();
-    const dd = String(today.getDate()).padStart(2, '0');
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const yyyy = today.getFullYear();
-    const todayStr = `${dd}/${mm}/${yyyy}`;
+    const todayStr = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'America/Caracas', day: '2-digit', month: '2-digit', year: 'numeric'
+    }).format(today);
 
     const lines = message.split('\n').filter(line => line.trim());
     const casheaLines = lines.filter(line =>
@@ -104,7 +109,27 @@ function parseCasheaTotal(message) {
     return { total, count: casheaLines.length, lines: casheaLines };
 }
 
+async function notifyAttendanceSuccess(job, result, token) {
+    const { chatId } = job;
+    try {
+        const summary = job.attendanceSummary || `✅ ${result.message}`;
+        if (job.attendanceMessageId) {
+            await sendAttendanceResult(chatId, summary, token, job.attendanceMessageId);
+        } else {
+            await sendTelegramMessage(chatId, summary, token);
+        }
+    } catch (error) {
+        console.error(JSON.stringify({ event: 'attendance_confirmation_failed', chatId,
+            operationId: job.operationId, userId: job.userId, ...errorDetails(error) }));
+        await sendErrorNotice(chatId, `✅ Tu asistencia sí quedó registrada. ⚠️ Falló la confirmación: ${failureReason(error)}. No necesitas repetirla.`, token, job.operationId);
+    }
+}
+
 async function processCommandQueue() {
+    return conversationContext.run(undefined, processNextJob);
+}
+
+async function processNextJob() {
     if (currentJob || commandQueue.length === 0) {
         return;
     }
@@ -120,8 +145,8 @@ async function processCommandQueue() {
     let completed = false;
     const notifyFailure = result => {
         const writes = ['gasto', 'asistencia'].includes(jobType);
-        const outcome = jobType === 'gasto' ? 'No pude confirmar el registro del gasto.'
-            : jobType === 'asistencia' ? 'No pude confirmar el registro de asistencia.' : 'No pude completar la consulta.';
+        const outcome = jobType === 'gasto' ? '⚠️ No pude confirmar el registro del gasto.'
+            : jobType === 'asistencia' ? '⚠️ No pude confirmar el registro de asistencia.' : '❌ No pude completar la consulta.';
         const action = writes ? 'Revisa la planilla antes de repetir la solicitud; no se repetirá automáticamente.'
             : 'Puedes volver a enviar el comando.';
         return sendErrorNotice(chatId, `${outcome} ${failureReason(new Error(result.message), 'el servicio de procesamiento')}. ${action}`, token, currentJob.operationId);
@@ -147,7 +172,7 @@ async function processCommandQueue() {
                         .join('\n');
                 }
 
-                await sendTelegramMessage(chatId, `💳 *Transacciones PagoMóvil - BBVA Provincial*\n\n${output}`, token);
+                await sendTelegramMessage(chatId, `✅ 💳 *Transacciones PagoMóvil - BBVA Provincial*\n\n${output}`, token);
                 console.log(`Pagomovil search completed successfully for ${originalMessageText}`);
             } else {
                 // Error is already logged inside callPagoMovilAPI
@@ -163,7 +188,7 @@ async function processCommandQueue() {
             if (result.success) {
                 console.log(`Job for ${originalMessageText} completed. message:`, result.message);
                 completed = true;
-                await sendTelegramMessage(chatId, `🏦 *Cierre de Caja - BBVA Provincial*\n\n${result.message}`, token);
+                await sendTelegramMessage(chatId, `✅ 🏦 *Cierre de Caja - BBVA Provincial*\n\n${result.message}`, token);
                 console.log(`Cierre calculation completed successfully for ${originalMessageText}`);
             } else {
                 await notifyFailure(result);
@@ -192,7 +217,7 @@ async function processCommandQueue() {
                 completed = true;
                 console.log(`Report job for ${originalMessageText} completed. data:`, result.data);
                 const reportText = (typeof result.data === 'string') ? result.data : (result.data.message || JSON.stringify(result.data, null, 2));
-                await sendTelegramMessage(chatId, `📊 Reporte generado:\n\n${reportText}`, token);
+                await sendTelegramMessage(chatId, `✅ 📊 Reporte generado:\n\n${reportText}`, token);
             } else {
                 await notifyFailure(result);
             }
@@ -205,17 +230,17 @@ async function processCommandQueue() {
             const result = await callOutfitGeneratorAPI(pieces, currentJob.userPreferences);
 
             if (result.success) {
-                completed = true;
                 const normalizedImage = result.image ? normalizeBase64Image(result.image) : null;
-                const captionText = summary ? `✨ Atuendo listo\nPiezas: ${summary}` : '✨ Atuendo listo';
+                if (!normalizedImage) {
+                    await notifyFailure({ message: 'El generador no devolvió una imagen.' });
+                    return;
+                }
+                completed = true;
+                const captionText = summary ? `✅ Atuendo listo\nPiezas: ${summary}` : '✅ Atuendo listo';
 
-                if (normalizedImage) {
-                    const photoOutcome = await sendOutfitPhoto(chatId, normalizedImage, captionText, token);
-                    if (!photoOutcome.success) {
-                        await sendTelegramMessage(chatId, captionText, token);
-                    }
-                } else {
-                    await sendTelegramMessage(chatId, captionText, token);
+                const photoOutcome = await sendOutfitPhoto(chatId, normalizedImage, captionText, token);
+                if (!photoOutcome.success) {
+                    await sendErrorNotice(chatId, `⚠️ El atuendo se generó, pero no pude enviarte la imagen. ${failureReason(photoOutcome.error || new Error('Telegram failed'), 'Telegram')}. Puedes volver a solicitarlo.`, token, currentJob.operationId);
                 }
                 console.log(`Outfit job for ${originalMessageText} completed.`);
             } else {
@@ -232,7 +257,7 @@ async function processCommandQueue() {
             if (result.success) {
                 completed = true;
                 console.log(`Product lookup job for ${originalMessageText} completed. data:`, result.data);
-                await sendProductDetails(chatId, JSON.stringify(result.data), token, isGroupChat);
+                await sendProductDetails(chatId, typeof result.data === 'string' ? result.data : JSON.stringify(result.data), token, isGroupChat);
                 console.log(`Product lookup completed successfully for ${originalMessageText}`);
             } else {
                 await notifyFailure(result);
@@ -256,8 +281,8 @@ async function processCommandQueue() {
                 }).join('\n');
 
                 const responseMsg = count > 0
-                    ? `💰 *Cashea Abonos BNC - ${account.charAt(0).toUpperCase() + account.slice(1)}*\n\n${detail}\n\n*Total: Bs ${formattedTotal}* (${count} transacciones)`
-                    : `💰 *Cashea Abonos BNC - ${account.charAt(0).toUpperCase() + account.slice(1)}*\n\nNo hay abonos Cashea registrados hoy.`;
+                    ? `✅ 💰 *Cashea Abonos BNC - ${account.charAt(0).toUpperCase() + account.slice(1)}*\n\n${detail}\n\n*Total: Bs ${formattedTotal}* (${count} transacciones)`
+                    : `✅ 💰 *Cashea Abonos BNC - ${account.charAt(0).toUpperCase() + account.slice(1)}*\n\nNo hay abonos Cashea registrados hoy.`;
 
                 await sendTelegramMessage(chatId, responseMsg, token);
                 console.log(`Cashea abonos completed for ${account}: ${count} txns, total ${total}`);
@@ -275,7 +300,7 @@ async function processCommandQueue() {
             if (result.success) {
                 completed = true;
                 console.log(`Deposito lookup job for ${originalMessageText} completed. data:`, result.data);
-                await sendDepositoDetails(chatId, JSON.stringify(result.data), token, isGroupChat);
+                await sendDepositoDetails(chatId, typeof result.data === 'string' ? result.data : JSON.stringify(result.data), token, isGroupChat);
                 console.log(`Deposito lookup completed successfully for ${originalMessageText}`);
             } else {
                 await notifyFailure(result);
@@ -289,27 +314,25 @@ async function processCommandQueue() {
 
             if (result.success) {
                 completed = true;
+                updateAttendance(currentJob, 'saved');
                 console.log(`Asistencia job for ${nombre} completed.`);
                 console.log(JSON.stringify({ event: 'attendance_saved', chatId, operationId: currentJob.operationId,
                     userId: currentJob.userId }));
-                try {
-                    await sendTelegramMessage(chatId, currentJob.attendanceSummary || `✅ ${result.message}`, token);
-                } catch (error) {
-                    console.error(JSON.stringify({ event: 'attendance_confirmation_failed', chatId,
-                        operationId: currentJob.operationId, userId: currentJob.userId, ...errorDetails(error) }));
-                    await sendErrorNotice(chatId, `Tu asistencia sí quedó registrada. Falló la confirmación: ${failureReason(error)}. No necesitas repetirla.`, token, currentJob.operationId);
-                }
+                void notifyAttendanceSuccess(currentJob, result, token).catch(error =>
+                    console.error(JSON.stringify({ event: 'attendance_notification_failed', ...errorDetails(error) })));
             } else {
+                updateAttendance(currentJob, 'unknown');
                 await notifyFailure(result);
             }
         }
     } catch (errorOutcome) {
+        if (jobType === 'asistencia' && !completed) updateAttendance(currentJob, 'unknown');
         console.error(`Job for ${originalMessageText} failed:`, errorOutcome);
 
         // Handle gasto errors as before
         const outcome = completed
-            ? (jobType === 'gasto' ? 'Tu gasto sí quedó registrado.' : 'Tu solicitud sí terminó correctamente.')
-            : 'No pude confirmar el resultado. Revisa el registro antes de volver a enviar la solicitud.';
+            ? (jobType === 'gasto' ? '✅ Tu gasto sí quedó registrado.' : '✅ Tu solicitud sí terminó correctamente.')
+            : '⚠️ No pude confirmar el resultado. Revisa el registro antes de volver a enviar la solicitud.';
         await sendErrorNotice(chatId, `${outcome} ${failureReason(errorOutcome)}. No se repetirá automáticamente.`, token, currentJob.operationId);
     } finally {
         currentJob = null;

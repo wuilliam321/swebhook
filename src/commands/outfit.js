@@ -4,8 +4,9 @@ const {
     getOutfitPiecePrompt,
     buildOutfitSummary 
 } = require('../outfit');
-const { sendTelegramMessage, sendTelegramKeyboard } = require('../api/telegram');
+const { sendTelegramMessage, sendTelegramNotice, sendTelegramKeyboard } = require('../api/telegram');
 const { enqueueJob, processCommandQueue, isJobDuplicate } = require('../queue');
+const { markEffect } = require('../conversations');
 
 /**
  * Command to create outfits.
@@ -37,6 +38,7 @@ module.exports = {
         // --- Step 2: Handle Conversation Progress ---
         if (chatStates[chatId] && chatStates[chatId].state === "OUTFIT_COLLECTING") {
             const storedBotToken = chatStates[chatId].botToken || botToken;
+            let queued = false;
             await handleOutfitProgress({
                 chatId,
                 text: req.body.message.text,
@@ -61,14 +63,17 @@ module.exports = {
                     }
 
                     if (isJobDuplicate(job)) {
-                        await sendTelegramMessage(chatId, `⏳ Ya se está generando un atuendo idéntico. Por favor espera.`, storedBotToken);
-                        return;
+                        markEffect('queued');
+                        await sendTelegramNotice(chatId, `⏳ Ya se está generando un atuendo idéntico. Por favor espera.`, storedBotToken);
+                        return false;
                     }
 
                     enqueueJob(job);
-                    processCommandQueue();
+                    queued = true;
+                    return true;
                 }
             });
+            if (queued) processCommandQueue();
         }
     }
 };

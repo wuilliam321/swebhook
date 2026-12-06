@@ -1,5 +1,5 @@
 const axios = require('axios');
-const { sendTelegramKeyboard, removeTelegramKeyboard } = require('../../src/api/telegram');
+const { sendTelegramKeyboard, sendTelegramNotice, removeTelegramKeyboard } = require('../../src/api/telegram');
 const { conversationContext, sessionFor, sessions, newOperation } = require('../../src/conversations');
 
 jest.mock('axios', () => ({
@@ -76,6 +76,21 @@ describe('Telegram Keyboards', () => {
             removeTelegramKeyboard(chatId, message));
         expect(axios.default.post).toHaveBeenCalledWith(expect.stringContaining('/sendMessage'),
             expect.objectContaining({ reply_markup: { remove_keyboard: true } }), { timeout: 15000 });
+    });
+
+    test('a progress notice never opens reply or replaces the pending question', async () => {
+        axios.default.post.mockResolvedValue({ data: { result: { message_id: 2 } } });
+        const session = sessionFor('mock', chatId, 1);
+        newOperation(session);
+        session.state = { state: 'WAITING_FOR_EMPLOYEE_NAME' };
+        const prompt = { messageId: 1, values: ['Ana'], id: 'pending' };
+        session.prompt = prompt;
+        await conversationContext.run({ session, operationId: session.operationId, messageId: 10 }, () =>
+            sendTelegramNotice(chatId, '⏳ Procesando solicitud.'));
+        expect(session.prompt).toBe(prompt);
+        expect(axios.default.post).toHaveBeenCalledTimes(1);
+        expect(axios.default.post.mock.calls[0][1].reply_markup).toBeUndefined();
+        expect(axios.default.post.mock.calls[0][1].reply_parameters).toBeUndefined();
     });
 
     test('a Telegram 429 retries the same question once after retry_after', async () => {

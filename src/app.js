@@ -35,7 +35,8 @@ const app = express();
 app.use(express.json());
 
 const { BOT_TOKENS } = require('./config');
-const { conversationContext, sessionFor, stateView, newOperation, logEvent, errorDetails, recoverConversation, rememberUpdate, serial } = require('./conversations');
+const { conversationContext, sessionFor, operationForCommand, stateView, newOperation, logEvent, errorDetails, attendanceFor, recoverConversation, rememberUpdate, serial } = require('./conversations');
+const { routeInput } = require('./routing');
 const axios = require('axios').default;
 const { processCommandQueue } = require('./queue');
 const { sendErrorNotice, flushErrorNotices, failureReason } = require('./api/errorNotices');
@@ -51,13 +52,32 @@ async function telegramUpdate(req) {
     if (!token || (!req.params?.bot && configured.length !== 1)) {
         throw new Error('Webhook requiere bot receptor explícito');
     }
-    const session = sessionFor(token.split(':')[0], message.chat.id, user.id);
-    return serial(session, async () => {
+    const initialSession = sessionFor(token.split(':')[0], message.chat.id, user.id);
+    return serial(initialSession, async () => {
         const started = Date.now();
         let userCommand = message.text || '';
+        const commandInput = !callback && userCommand.startsWith('/');
+        const command = extractBaseCommand(userCommand);
+        const mentioned = extractBotName(userCommand);
+        if (commandInput && mentioned && (!isValidBotName(mentioned) || getTokenForBot(mentioned) !== token)) return;
+        const knownCommand = commandInput && commands.some(handler => handler.canHandle(command, undefined));
+        let route;
+        let session = initialSession.owner.current;
+        if (knownCommand) {
+            session = operationForCommand(session, command.split(/\s/)[0]);
+        } else {
+            route = routeInput(session, message, callback);
+            if (command === '/cancelar' && !message.reply_to_message) {
+                const coupons = session.owner.operations.filter(operation => confirmarCupon.canHandle('', operation.state));
+                route = { operation: coupons.length === 1 ? coupons[0] : undefined,
+                    reason: coupons.length === 1 ? 'coupon_cancel' : 'no_compatible_operation', candidates: coupons };
+            }
+            session = route.operation || session;
+        }
         const stateBefore = session.state?.state;
         const context = { session, bot: token.split(':')[0], chatId: message.chat.id,
-            userId: user.id, messageId: message.message_id, operationId: session.operationId, updateId: req.body.update_id };
+            userId: user.id, messageId: message.message_id, operationId: session.operationId,
+            updateId: req.body.update_id, conversationChanged: false };
         flushErrorNotices(message.chat.id, token);
         const work = async () => {
             const notify = async text => {
@@ -72,24 +92,82 @@ async function telegramUpdate(req) {
                 } else {
                     await axios.post(`https://api.telegram.org/bot${token}/sendMessage`, {
                         chat_id: message.chat.id, text,
-                        reply_markup: { remove_keyboard: true },
                         reply_parameters: { message_id: message.message_id }
                     }, { timeout: 15000 });
                 }
             };
+            if (commandInput && !knownCommand && command !== '/cancelar') {
+                logEvent('input_rejected', { reason: 'unknown_command' });
+                await notify('⚠️ Comando no reconocido. Revisa el nombre y vuelve a enviarlo. Tus operaciones pendientes siguen disponibles.');
+                return;
+            }
+            if (route) {
+                logEvent('input_routed', { reason: route.reason, candidates: route.candidates.map(item => item.command) });
+                if (!route.operation) {
+                    const pending = session.owner.operations.filter(item => item.state && item.prompt?.messageId);
+                    const text = callback ? '⚠️ Este botón ya no está disponible para ti. Inicia de nuevo el comando que necesitas.' : route.reason === 'ambiguous_input'
+                        ? `⚠️ Tienes varias operaciones que aceptan este dato: ${route.candidates.map(item => item.command).join(', ')}. Responde a la pregunta de la operación correspondiente.`
+                        : pending.length
+                            ? `⚠️ Responde directamente a la pregunta vigente de tu operación: ${pending.map(item => item.command).join(', ')}.`
+                            : session.owner.operations.some(item => item.state?.state === 'PROCESSING_REIMBURSEMENT')
+                                ? '⏳ Tu comprobante sigue en proceso. No necesitas repetirlo.'
+                                : '⚠️ Sin operación activa. Inicia el comando que necesitas.';
+                    await notify(text);
+                    return;
+                }
+            }
+            session.owner.current = session;
+            if (knownCommand && session.state) {
+                logEvent('operation_resumed', { command: session.command });
+                if (session.prompt?.messageId && session.state.state !== 'PROCESSING_REIMBURSEMENT') {
+                    await axios.post(`https://api.telegram.org/bot${token}/sendMessage`, {
+                        chat_id: message.chat.id, text: '⚠️ Tu operación sigue pendiente. Continúa desde esta pregunta.',
+                        reply_parameters: { message_id: session.prompt.messageId }
+                    }, { timeout: 15000 });
+                } else await notify('⏳ Tu operación sigue en proceso. No necesitas repetirla.');
+                return;
+            }
             if (callback) {
                 const [, promptId, indexText] = (callback.data || '').split(':');
+                const receipt = attendanceFor(session, promptId, message.message_id);
+                if (receipt) {
+                    const label = `${receipt.nombre} · ${receipt.tienda}`;
+                    await notify(receipt.status === 'saved'
+                        ? `✅ Ya quedó registrada: ${label}. No necesitas repetirla.`
+                        : receipt.status === 'processing'
+                            ? `⏳ Tu asistencia ya está procesándose: ${label}. No necesitas repetirla.`
+                            : `⚠️ No pude confirmar el registro: ${label}. Revisa la planilla antes de repetirlo.`);
+                    logEvent('attendance_repeated', { status: receipt.status, attendanceOperationId: receipt.operationId });
+                    return;
+                }
                 const prompt = session.prompt;
                 const index = Number(indexText);
                 if (!callback.data?.startsWith('flow:') || !prompt || prompt.id !== promptId ||
                     prompt.messageId !== message.message_id || !Number.isInteger(index) || !prompt.values?.[index]) {
                     logEvent('input_rejected', { reason: 'foreign_or_stale_button' });
-                    await notify('Este botón ya no está disponible para ti. Inicia de nuevo el comando que necesitas.');
+                    await notify('⚠️ Este botón ya no está disponible para ti. Inicia de nuevo el comando que necesitas.');
                     return;
                 }
                 userCommand = prompt.values[index];
-                await notify('');
-                await updateTelegramPrompt(message.chat.id, prompt, token);
+                const attendance = marcar.canHandle('', session.state);
+                const state = session.state;
+                const finalAnswer = attendance && (
+                    (state.state === 'WAITING_FOR_REMINDER_CONFIRMATION' && state.pendingReminders.length === 1) ||
+                    state.state === 'WAITING_FOR_OPENING' ||
+                    (state.state === 'WAITING_FOR_CLOSING' && userCommand === '❌ No') ||
+                    (state.state === 'WAITING_FOR_ASISTENCIA_ACTION' && ['🍽️ Inicia de Descanso', '🔙 Fin de Descanso'].includes(userCommand)));
+                const acknowledgment = notify(finalAnswer ? '⏳ Guardando asistencia…' : attendance ? '' : '✅ Respuesta recibida.');
+                if (!attendance) await acknowledgment;
+                context.inputPrompt = prompt;
+                context.conversationChanged = true;
+                if (attendance && (state.state === 'WAITING_FOR_REMINDER_CONFIRMATION' || state.state === 'WAITING_FOR_CLOSING')) {
+                    context.reuseMessageId = prompt.messageId;
+                }
+                if (attendance) {
+                    context.keyboardRemoval = updateTelegramPrompt(message.chat.id, prompt, token);
+                } else {
+                    await updateTelegramPrompt(message.chat.id, prompt, token);
+                }
                 session.prompt = undefined;
             }
             const isCommand = userCommand.startsWith('/');
@@ -104,24 +182,28 @@ async function telegramUpdate(req) {
                 commands.find(command => command.canHandle(baseCommand, session.state));
             if (!handler) {
                 logEvent('input_rejected', { reason: 'no_matching_flow' });
-                if (!callback && !isCommand) await notify('Sin operación activa. Inicia el comando que necesitas.');
+                if (!callback && !isCommand) await notify('⚠️ Sin operación activa. Inicia el comando que necesitas.');
                 return;
             }
             if (isCommand) {
+                context.conversationChanged = true;
+                context.inputPrompt = session.prompt;
                 await updateTelegramPrompt(message.chat.id, session.prompt, token);
                 newOperation(session);
                 context.operationId = session.operationId;
             } else if (!callback) {
                 const prompt = session.prompt;
-                if (!prompt?.messageId || message.reply_to_message?.message_id !== prompt.messageId) {
+                if (!prompt?.messageId || (message.reply_to_message && message.reply_to_message.message_id !== prompt.messageId)) {
                     logEvent('input_rejected', { reason: 'reply_to_current_prompt_required' });
-                    await notify('Responde directamente a la pregunta vigente de tu operación.');
+                    await notify('⚠️ Responde directamente a la pregunta vigente de tu operación.');
                     return;
                 }
                 if (prompt.values && !prompt.values.includes(baseCommand)) {
-                    await notify('Selecciona una opción de la pregunta vigente.');
+                    await notify('⚠️ Selecciona una opción de la pregunta vigente.');
                     return;
                 }
+                context.inputPrompt = prompt;
+                context.conversationChanged = true;
                 await updateTelegramPrompt(message.chat.id, prompt, token);
                 session.prompt = undefined;
             }
@@ -139,16 +221,25 @@ async function telegramUpdate(req) {
                 return await recoverConversation(session, work);
             } catch (error) {
                 const reason = failureReason(error);
+                if (!context.conversationChanged) {
+                    await sendErrorNotice(message.chat.id,
+                        `No pude mostrar el aviso: ${reason}. Este aviso no reinició ni canceló operaciones. Revisa la última pregunta o confirmación.`, token);
+                    return;
+                }
                 if (error.effect === 'queued') {
                     processCommandQueue();
                     await sendErrorNotice(message.chat.id,
-                        `Falló el aviso de recepción: ${reason}. Tu solicitud quedó en cola; ese fallo no cancela su procesamiento. No la repitas.`, token);
+                        `⚠️ Falló el aviso de recepción: ${reason}. Tu solicitud quedó en cola; ese fallo no cancela su procesamiento. No la repitas.`, token);
                     return;
                 }
                 if (error.effect) {
                     await sendErrorNotice(message.chat.id,
-                        `Hubo un problema: ${reason}. La operación ya comenzó y no se repetirá automáticamente. Revisa el resultado antes de volver a enviarla.`, token);
+                        `⚠️ Hubo un problema: ${reason}. La operación ya comenzó y no se repetirá automáticamente. Revisa el resultado antes de volver a enviarla.`, token);
                     return;
+                }
+                if (context.inputPrompt?.values && session.prompt) {
+                    if (context.keyboardRemoval) await context.keyboardRemoval;
+                    await updateTelegramPrompt(message.chat.id, session.prompt, token, true);
                 }
                 await sendErrorNotice(message.chat.id,
                     `No pude continuar: ${reason}. Este intento no llegó a procesarse. Se habilitó el reintento automático; si no ves la pregunta, vuelve a enviar el comando original.`, token);

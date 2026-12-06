@@ -1,5 +1,5 @@
 const { enqueueJob, processCommandQueue, isJobDuplicate } = require('../queue');
-const { sendTelegramMessage, sendTelegramKeyboard, removeTelegramKeyboard } = require('../api/telegram');
+const { sendTelegramMessage, sendTelegramNotice, sendTelegramKeyboard, removeTelegramKeyboard } = require('../api/telegram');
 const { REASONS, ACCOUNTS, extractExpense, validateExpense, questionFor, mergeDraft } = require('../expense');
 const { recordExpense } = require('../api/sheetsExpenses');
 const { markEffect, logEvent, errorDetails } = require('../conversations');
@@ -34,7 +34,7 @@ async function handleStructuredExpense(context) {
     }
     const state = chatStates[chatId];
     if (!state || state.state !== 'WAITING_FOR_STRUCTURED_EXPENSE') return false;
-    if (!userCommand) { await sendTelegramMessage(chatId, '❗ Envía el gasto como texto.', state.botToken || botToken); return true; }
+    if (!userCommand) { await sendTelegramMessage(chatId, '⚠️ Envía el gasto como texto.', state.botToken || botToken); return true; }
     let writeStarted = false;
     let saved = false;
     try {
@@ -65,8 +65,8 @@ async function handleStructuredExpense(context) {
         if (!writeStarted) throw error;
         delete chatStates[chatId];
         logEvent('expense_write_failed', { saved, ...errorDetails(error) });
-        const outcome = saved ? 'Tu gasto sí quedó registrado. Falló la confirmación.'
-            : 'No pude confirmar si el gasto se guardó. Revisa la planilla antes de volver a enviarlo.';
+        const outcome = saved ? '✅ Tu gasto sí quedó registrado. ⚠️ Falló la confirmación.'
+            : '⚠️ No pude confirmar si el gasto se guardó. Revisa la planilla antes de volver a enviarlo.';
         await sendErrorNotice(chatId, `${outcome} ${failureReason(error, 'el servicio de registro')}. No se repetirá automáticamente.`, state.botToken || botToken);
     }
     return true;
@@ -150,7 +150,7 @@ module.exports = {
         }
 
         if (!spendingText && !fileId) {
-             await sendTelegramMessage(chatId, "❗ Por favor, envía texto, una nota de voz o una foto.", storedBotToken);
+             await sendTelegramMessage(chatId, "⚠️ Por favor, envía texto, una nota de voz o una foto.", storedBotToken);
              return;
         }
 
@@ -167,7 +167,9 @@ module.exports = {
         };
 
         if (isJobDuplicate(job)) {
-            await sendTelegramMessage(chatId, `⏳ Ya se está procesando este gasto "${spendingText || '[Media]'}".`, storedBotToken);
+            delete chatStates[chatId];
+            markEffect('queued');
+            await sendTelegramNotice(chatId, `⏳ Ya se está procesando este gasto "${spendingText || '[Media]'}".`, storedBotToken);
             return;
         }
 
@@ -178,7 +180,7 @@ module.exports = {
             ? `⏳ Gasto multimedia recibido. Procesando... ✨`
             : `⏳ Gasto "${spendingText}" encolado. Te avisaré cuando esté listo. ✨`;
 
-        await sendTelegramMessage(chatId, confirmationMsg, storedBotToken);
+        await sendTelegramNotice(chatId, confirmationMsg, storedBotToken);
         processCommandQueue();
     }
 };

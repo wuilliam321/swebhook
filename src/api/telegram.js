@@ -4,22 +4,30 @@ const { TELEGRAM_TOKEN, MOCK_TELEGRAM, PHONE_ID, GRAPH_API_TOKEN } = require('..
 const { escapeMarkdownV2 } = require('../utils');
 const { createTelegramPhotoPayload } = require('../outfit'); // Assuming outfit.js stays in root for now
 
-async function updateTelegramPrompt(chatId, prompt, token) {
+async function updateTelegramPrompt(chatId, prompt, token, restore = false) {
     if (!prompt?.messageId || !prompt.values || MOCK_TELEGRAM) return;
+    const method = restore && prompt.text ? 'editMessageText' : 'editMessageReplyMarkup';
     try {
-        await axios.post(`https://api.telegram.org/bot${token}/editMessageReplyMarkup`, {
-            chat_id: chatId, message_id: prompt.messageId, reply_markup: { inline_keyboard: [] }
+        await axios.post(`https://api.telegram.org/bot${token}/${method}`, {
+            ...(method === 'editMessageText' ? { text: escapeMarkdownV2(prompt.text), parse_mode: 'MarkdownV2' } : {}),
+            chat_id: chatId, message_id: prompt.messageId, reply_markup: {
+                inline_keyboard: restore ? (prompt.keyboard || [prompt.values]).map(row => row.map(text => ({
+                    text, callback_data: `flow:${prompt.id}:${prompt.values.indexOf(text)}`
+                }))) : []
+            }
         }, { timeout: 15000 });
     } catch (error) {
-        logEvent('keyboard_cleanup_failed', { method: 'editMessageReplyMarkup', ...errorDetails(error) });
+        logEvent(restore ? 'keyboard_restore_failed' : 'keyboard_cleanup_failed', { method, ...errorDetails(error) });
     }
 }
 
-async function sendConversationMessage(chatId, message, keyboard, token, remove = false) {
+async function sendConversationMessage(chatId, message, keyboard, token, remove = false, editMessageId, expectsResponse = true) {
     const context = conversationContext.getStore();
+    if (context?.keyboardRemoval) await context.keyboardRemoval;
     const active = context && context.session.operationId === context.operationId;
-    if (active) await updateTelegramPrompt(chatId, context.session.prompt, token);
-    const prompt = !remove && active ? promptFor(keyboard) : null;
+    if (expectsResponse && active && !context.reuseMessageId) await updateTelegramPrompt(chatId, context.session.prompt, token);
+    const prompt = expectsResponse && !remove && active ? promptFor(keyboard) : null;
+    if (prompt) prompt.text = message;
     const payload = { chat_id: chatId, text: escapeMarkdownV2(message), parse_mode: 'MarkdownV2' };
     if (prompt && keyboard) {
         payload.reply_markup = { inline_keyboard: keyboard.map(row => row.map(text => ({
@@ -30,11 +38,18 @@ async function sendConversationMessage(chatId, message, keyboard, token, remove 
         if (context.messageId) payload.reply_parameters = { message_id: context.messageId };
     } else if (!context && keyboard) {
         payload.reply_markup = { keyboard, resize_keyboard: true, one_time_keyboard: true };
-    } else {
-        payload.reply_markup = { remove_keyboard: true };
+    } else if (remove) {
+        payload.reply_markup = context?.messageId ? { remove_keyboard: true, selective: true } : { remove_keyboard: true };
+        if (context?.messageId) payload.reply_parameters = { message_id: context.messageId };
+    }
+    const messageId = editMessageId || (prompt && keyboard && context?.reuseMessageId);
+    const method = messageId ? 'editMessageText' : 'sendMessage';
+    if (messageId) {
+        payload.message_id = messageId;
+        if (!keyboard) payload.reply_markup = { inline_keyboard: [] };
     }
     if (MOCK_TELEGRAM) {
-        if (prompt) prompt.messageId = context.messageId;
+        if (prompt) prompt.messageId = messageId || context.messageId;
         return { success: true };
     }
     try {
@@ -44,9 +59,9 @@ async function sendConversationMessage(chatId, message, keyboard, token, remove 
             const started = Date.now();
             attempt++;
             try {
-                return await axios.post(`https://api.telegram.org/bot${token}/sendMessage`, payload, { timeout: 15000 });
+                return await axios.post(`https://api.telegram.org/bot${token}/${method}`, payload, { timeout: 15000 });
             } catch (error) {
-                logEvent('telegram_request_failed', { method: 'sendMessage', attempt,
+                logEvent('telegram_request_failed', { method, attempt,
                     durationMs: Date.now() - started, ...errorDetails(error) });
                 throw error;
             }
@@ -60,11 +75,11 @@ async function sendConversationMessage(chatId, message, keyboard, token, remove 
             await new Promise(resolve => setTimeout(resolve, retryAfter * 1000));
             response = await send();
         }
-        if (prompt && context.session.prompt === prompt) prompt.messageId = response.data.result.message_id;
+        if (prompt && context.session.prompt === prompt) prompt.messageId = response.data.result.message_id || messageId;
         logEvent('telegram_sent', { promptId: prompt?.id });
-        return { success: true, messageId: response.data.result.message_id };
+        return { success: true, messageId: response.data.result.message_id || messageId };
     } catch (error) {
-        logEvent('telegram_failed', { method: 'sendMessage', ...errorDetails(error) });
+        logEvent('telegram_failed', { method, ...errorDetails(error) });
         throw Object.assign(new Error('No se pudo enviar la pregunta a Telegram', { cause: error }), { service: 'telegram' });
     }
 }
@@ -73,12 +88,27 @@ async function sendTelegramMessage(chatId, message, token = TELEGRAM_TOKEN) {
     return sendConversationMessage(chatId, message, null, token);
 }
 
+async function sendTelegramNotice(chatId, message, token = TELEGRAM_TOKEN) {
+    return sendConversationMessage(chatId, message, null, token, false, undefined, false);
+}
+
 async function sendTelegramKeyboard(chatId, message, keyboard, token = TELEGRAM_TOKEN) {
     return sendConversationMessage(chatId, message, keyboard, token);
 }
 
 async function removeTelegramKeyboard(chatId, message, token = TELEGRAM_TOKEN) {
     return sendConversationMessage(chatId, message, null, token, true);
+}
+
+async function sendAttendanceResult(chatId, message, token, messageId) {
+    if (messageId) {
+        try {
+            return await sendConversationMessage(chatId, message, null, token, true, messageId);
+        } catch (error) {
+            logEvent('attendance_summary_edit_failed', errorDetails(error));
+        }
+    }
+    return sendTelegramMessage(chatId, message, token);
 }
 
 async function sendOutfitPhoto(chatId, base64Image, caption, token = TELEGRAM_TOKEN) {
@@ -97,6 +127,7 @@ async function sendOutfitPhoto(chatId, base64Image, caption, token = TELEGRAM_TO
             headers: payload.headers,
             maxContentLength: Infinity,
             maxBodyLength: Infinity,
+            timeout: 15000,
         });
         console.log(`Outfit image sent to chat ${chatId}`);
         return { success: true };
@@ -121,7 +152,7 @@ function parseProductLookup(jsonOutput, isGroupChat = false) {
 
         // Format the message with emoji and organized sections
         const formattedMessage = [
-            `👗 ${productData.Categoria} - ${productData.Codigo}`,
+            `✅ 👗 ${productData.Categoria} - ${productData.Codigo}`,
             `📝 ${productData.Descripcion}`,
             `🎨 Color: ${productData.Color}`,
             `📏 Talla: ${productData.Talla}`,
@@ -175,7 +206,7 @@ function parseProductLookup(jsonOutput, isGroupChat = false) {
     } catch (error) {
         console.error('Error parsing product lookup JSON:', error);
         return {
-            message: `Error al procesar la información del producto: ${error.message}`,
+            message: `❌ Error al procesar la información del producto: ${error.message}`,
             imageUrl: null
         };
     }
@@ -192,7 +223,7 @@ function parseDepositoLookup(jsonOutput, isGroupChat = false) {
 
         // Fields: Ubicacion, tienda, grupo, tipo, descripcion, marca, talla, color
         const formattedMessage = [
-            `📦 Información de Depósito: ${code}`,
+            `✅ 📦 Información de Depósito: ${code}`,
             `📍 Ubicación: ${getProp(data, 'Ubicacion')}`,
             `🏪 Tienda: ${getProp(data, 'Tienda')}`,
             `🏷️ Grupo: ${getProp(data, 'Grupo')}`,
@@ -214,7 +245,7 @@ function parseDepositoLookup(jsonOutput, isGroupChat = false) {
     } catch (error) {
         console.error('Error parsing deposito lookup JSON:', error);
         return {
-            message: `Error al procesar la información de depósito: ${error.message}`,
+            message: `❌ Error al procesar la información de depósito: ${error.message}`,
             imageUrl: null
         };
     }
@@ -236,7 +267,7 @@ async function sendProductDetails(chatId, jsonOutput, token = TELEGRAM_TOKEN, is
                 photo: imageUrl,
                 caption: escapeMarkdownV2(message),
                 parse_mode: 'MarkdownV2'
-            })
+            }, { timeout: 15000 })
                 .then(() => {
                     console.log(`Mensaje de producto con imagen enviado con éxito`);
                     return { success: true };
@@ -271,7 +302,7 @@ async function sendDepositoDetails(chatId, jsonOutput, token = TELEGRAM_TOKEN, i
                 photo: imageUrl,
                 caption: escapeMarkdownV2(message),
                 parse_mode: 'MarkdownV2'
-            })
+            }, { timeout: 15000 })
             .then(() => {
                  console.log(`Mensaje de depósito con imagen enviado con éxito`);
                  return { success: true };
@@ -333,8 +364,10 @@ const sendFBMessage = async (to, text) => {
 };
 
 module.exports = {
+    sendAttendanceResult,
     updateTelegramPrompt,
     sendTelegramMessage,
+    sendTelegramNotice,
     sendTelegramKeyboard,
     removeTelegramKeyboard,
     sendOutfitPhoto,

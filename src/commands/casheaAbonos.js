@@ -1,5 +1,6 @@
 const { hasPendingCasheaAbonosJob, enqueueJob, processCommandQueue } = require('../queue');
-const { sendTelegramMessage } = require('../api/telegram');
+const { sendTelegramNotice } = require('../api/telegram');
+const { markEffect } = require('../conversations');
 
 /**
  * Command to query Cashea Abonos.
@@ -21,7 +22,8 @@ module.exports = {
         const account = 'gilza'; // Hardcoded as per original logic
 
         if (hasPendingCasheaAbonosJob(account)) {
-            await sendTelegramMessage(
+            markEffect('queued');
+            await sendTelegramNotice(
                 chatId,
                 `⏳ Ya hay una consulta de Cashea Abonos en proceso. Por favor espera a que termine.`,
                 botToken
@@ -43,7 +45,7 @@ module.exports = {
             delete chatStates[chatId];
         }
 
-        await sendTelegramMessage(chatId, `⏳ Consultando Cashea Abonos BNC. Te avisaré cuando esté listo. 🔍`, botToken);
+        await sendTelegramNotice(chatId, `⏳ Consultando Cashea Abonos BNC. Te avisaré cuando esté listo. 🔍`, botToken);
 
         processCommandQueue(); // Kick off processing if not already running
     }

@@ -1,6 +1,6 @@
 const cierreCommand = require('../../../src/commands/cierre');
 const { hasPendingCierreJob, enqueueJob, processCommandQueue } = require('../../../src/queue');
-const { sendTelegramMessage } = require('../../../src/api/telegram');
+const { sendTelegramNotice } = require('../../../src/api/telegram');
 
 jest.mock('../../../src/queue');
 jest.mock('../../../src/api/telegram');
@@ -43,7 +43,7 @@ describe('Command: Cierre', () => {
             isGroupChat: false
         });
         expect(context.chatStates[123]).toBeUndefined();
-        expect(sendTelegramMessage).toHaveBeenCalledWith(123, expect.stringContaining('Calculando cierre de PagoMóvil'), 'token123');
+        expect(sendTelegramNotice).toHaveBeenCalledWith(123, expect.stringContaining('Calculando cierre de PagoMóvil'), 'token123');
         expect(processCommandQueue).toHaveBeenCalled();
     });
 
@@ -53,16 +53,16 @@ describe('Command: Cierre', () => {
         await cierreCommand.execute(context);
 
         expect(enqueueJob).not.toHaveBeenCalled();
-        expect(sendTelegramMessage).toHaveBeenCalledWith(123, expect.stringContaining('Ya hay una solicitud de cierre para "wuilliam" en proceso'), 'token123');
+        expect(sendTelegramNotice).toHaveBeenCalledWith(123, expect.stringContaining('Ya hay una solicitud de cierre para "wuilliam" en proceso'), 'token123');
         expect(processCommandQueue).not.toHaveBeenCalled();
     });
     
-    test('execute should do nothing if account is invalid', async () => {
+    test('execute should explain valid accounts when account is invalid', async () => {
         context.userCommand = '/cierre_invalid';
         await cierreCommand.execute(context);
 
         expect(hasPendingCierreJob).not.toHaveBeenCalled();
         expect(enqueueJob).not.toHaveBeenCalled();
-        expect(sendTelegramMessage).not.toHaveBeenCalled();
+        expect(sendTelegramNotice).toHaveBeenCalledWith(123, expect.stringContaining('⚠️ Cuenta no válida.'), 'token123');
     });
 });

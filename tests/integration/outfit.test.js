@@ -74,7 +74,7 @@ test('partes pendientes, un mensaje por paso, reply vigente y cola sin opcionale
   await click('No');
   expect(session().state).toBeUndefined();
   expect(session().prompt).toBeUndefined();
-  expect(last().reply_markup).toEqual({ remove_keyboard: true });
+  expect(last().reply_markup).toBeUndefined();
   expect(enqueueJob).toHaveBeenCalledTimes(1);
   expect(enqueueJob).toHaveBeenCalledWith(expect.objectContaining({
     jobType: 'outfit', useFullBody: false,
