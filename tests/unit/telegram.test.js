@@ -31,11 +31,26 @@ describe('Telegram API - parseProductLookup', () => {
     });
 
     test('should not include purchase price in group chats', () => {
-        const jsonOutput = JSON.stringify(productData);
+        const jsonOutput = JSON.stringify({ ...productData, USD: 48 });
         const result = parseProductLookup(jsonOutput, true);
 
         expect(result.message).not.toContain('💰 Precio de Compra');
         expect(result.message).toContain('📍 Ubicación: Pasillo 4, Estante B');
+        expect(result.message).toContain('💵 PayPal: $51,06');
+    });
+
+    test('should include PayPal for a cash price with a decimal comma', () => {
+        const jsonOutput = JSON.stringify({ ...productData, USD: '48,50' });
+        const result = parseProductLookup(jsonOutput);
+
+        expect(result.message).toContain('💵 PayPal: $51,59');
+    });
+
+    test.each([undefined, null, '', ' ', 'N/A'])('should omit PayPal for cash price %p', (USD) => {
+        const jsonOutput = JSON.stringify({ ...productData, USD });
+        const result = parseProductLookup(jsonOutput);
+
+        expect(result.message).not.toContain('PayPal');
     });
 
     test('should handle group products by Tienda and only show DISPONIBLE', () => {

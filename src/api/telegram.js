@@ -169,6 +169,12 @@ function parseProductLookup(jsonOutput, isGroupChat = false) {
 
         formattedMessage.push(`💵 Precio $ BCV: $${productData.VES}`);
         formattedMessage.push(`💵 Precio $ Efectivo: $${productData.USD}`);
+        const cashPrice = String(productData.USD ?? '').trim().replace(',', '.');
+        const cashAmount = Number(cashPrice);
+        if (cashPrice && Number.isFinite(cashAmount)) {
+            const paypalPrice = ((cashAmount + 0.30) / (1 - 0.054)).toFixed(2).replace('.', ',');
+            formattedMessage.push(`💵 PayPal: $${paypalPrice}`);
+        }
         formattedMessage.push(`${productData.Operacion === 'APARTADO' ? '🔒' : productData.Operacion === 'VENDIDO' ? '❌' : productData.Operacion === 'DISPONIBLE' ? '✅' : '🔄'} Estado: ${productData.Operacion}`);
 
 
