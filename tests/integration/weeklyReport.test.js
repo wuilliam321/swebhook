@@ -14,6 +14,7 @@ const app = require('../../src/app');
 const { accessToken } = require('../../src/api/sheetsExpenses');
 const { getCurrentJob } = require('../../src/queue');
 const { businessDate } = require('../../src/reports/dates');
+const { buildDailyReport, renderDailyReport } = require('../../src/reports/daily');
 
 const range = (header, rows) => ({ values: [header, ...rows] });
 const dateSerial = day => (Date.parse(day) - Date.UTC(1899, 11, 30)) / 86400000;
@@ -60,7 +61,7 @@ async function send(text) {
   expect(reply.code).toBe(200);
 }
 
-async function requestWeekly(option = '1') {
+async function requestReport(option) {
   await send('/report');
   await send(option);
   for (let attempt = 0; getCurrentJob() && attempt < 100; attempt++) {
@@ -70,7 +71,7 @@ async function requestWeekly(option = '1') {
   return axios.post.mock.calls.filter(([url]) => url.endsWith('/sendMessage')).at(-1)[1].text.replace(/\\/g, '');
 }
 
-test('entrega semanal, mantiene el corte Caracas, reutiliza la captura y permite refrescar', async () => {
+test('entrega semanal y diario con corte Caracas, comparte la captura y permite refrescar', async () => {
   jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'nextTick', 'setImmediate'] });
   jest.setSystemTime(new Date('2026-12-07T01:00:00Z'));
   expect(businessDate()).toBe('2026-12-06');
@@ -91,14 +92,15 @@ test('entrega semanal, mantiene el corte Caracas, reutiliza la captura y permite
     return { data: { result: { message_id: ++sequence } } };
   });
   try {
-    const first = await requestWeekly();
+    const first = await requestReport('1');
     expect(first).toContain('corte 2026-12-06');
-    expect(first).toContain('Semana (2026-11-30 a 2026-12-06): 2 frente a 3');
+    expect(first).toContain('Semana: 2 frente a 3');
+    expect(first).toContain('30/11/2026–06/12/2026 vs 23/11/2026–29/11/2026');
     expect(first).toContain('Directas: 1 · Apartadas: 1 · Devoluciones aparte: 1');
-    expect(first).toContain('Mes al día (2026-12-01 a 2026-12-06): 2 frente a 2');
-    expect(first).toContain('Últimos 30 días (2026-11-07 a 2026-12-06): 5 frente a 3');
+    expect(first).toContain('Mes al día: 2 frente a 2');
+    expect(first).toContain('Últimos 30 días: 5 frente a 3');
     expect(first).toContain('Sin categoría válida (1)');
-    expect(first).toContain('History sin registros');
+    expect(first).toContain('History: sin registros');
     expect(first.indexOf('Revisar display')).toBeLessThan(first.indexOf('Revisar exhibición'));
     expect(first).toContain('Deposito/Rodeo, rod-25');
     expect(first).not.toContain('Mesanina/Rodeo, rod-39');
@@ -110,16 +112,46 @@ test('entrega semanal, mantiene el corte Caracas, reutiliza la captura y permite
     expect(prompts[0]).not.toContain('doc-interno');
 
     modelReply = '["inventado"]';
-    const fallback = await requestWeekly();
+    const fallback = await requestReport('1');
     expect(fallback).toContain('Evaluar una prueba de publicidad');
     expect(fallback).not.toContain('inventado');
     expect(axios.get).toHaveBeenCalledTimes(1);
 
-    expect(await requestWeekly('1 actualizar')).toContain('2 frente a 3');
+    modelReply = '["categoria"]';
+    const daily = await requestReport('0');
+    expect(daily).toContain('Reporte diario · corte 2026-12-06');
+    expect(daily).toContain('Hoy: 2 prendas registradas');
+    expect(daily).toContain('Directas: 1 · Apartadas: 1 · Devoluciones aparte: 1');
+    expect(daily).toContain('Día de semana equivalente: sin registros en las cuatro fechas');
+    expect(daily).toContain('Semana al día: 2 frente a 3');
+    expect(daily).toContain('Mes al día: 2 frente a 2');
+    expect(daily).toContain('VESTIDOS lideró el movimiento registrado de hoy');
+    expect(axios.get).toHaveBeenCalledTimes(1);
+
+    expect(await requestReport('0 actualizar')).toContain('Hoy: 2 prendas registradas');
+    expect(axios.get).toHaveBeenCalledTimes(2);
+    expect(await requestReport('1')).toContain('2 frente a 3');
     expect(axios.get).toHaveBeenCalledTimes(2);
   } finally {
     jest.useRealTimers();
     delete process.env.REPORT_CACHE_DIR;
     await fs.rm(directory, { recursive: true, force: true });
   }
+});
+
+test('diario conserva el cero registrado y excluye las fechas sin filas del promedio', () => {
+  const snapshot = { capturedAt: '2026-12-07T01:00:00Z', inventory: [], sales: [
+    { date: '2026-12-06', op: 'Abono', qty: 0, store: 'Rodeo' },
+    { date: '2026-11-29', op: 'Abono', qty: 0, store: 'Rodeo' },
+    { date: '2026-11-15', op: 'Venta Directa', qty: 6, store: 'Rodeo', code: '01', parent: 'VESTIDOS' },
+  ] };
+  const report = buildDailyReport(snapshot, '2026-12-06');
+  expect(report.units).toBe(0);
+  expect(report.baseline.average).toBe(3);
+  expect(report.baseline.dates.map(row => row.units)).toEqual([0, null, 6, null]);
+  expect(report.byStore.find(row => row.store === 'History').units).toBeNull();
+  const text = renderDailyReport(report, []);
+  expect(text).toContain('3 de promedio (2/4 fechas con registros)');
+  expect(text).toContain('29/11/2026: 0 · 22/11/2026: sin registros');
+  expect(renderDailyReport(buildDailyReport(snapshot, '2026-12-07'), [])).toContain('Hoy: sin registros de operación');
 });

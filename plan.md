@@ -8,8 +8,8 @@ Validar localmente con datos sintéticos, la captura del dry run si todavía est
 
 | Entrega | Resultado y prueba de aceptación | Estado |
 | --- | --- | --- |
-| Semanal | Lunes a fecha de cierre, semana anterior al mismo avance, mes frente a los mismos días del mes previo y 30 días frente a los 30 anteriores. Desglose, exposición y hasta tres acciones verificables. Conciliar un cierre real y comprobar los artículos sugeridos. | Implementado. Validación del dueño pendiente. |
-| Diario | Día cerrado frente a los cuatro días equivalentes anteriores, con semana y mes al corte. Distinguir ausencia de registros de cero confirmado. | Pendiente |
+| Semanal | Lunes a fecha de cierre, semana anterior al mismo avance, mes frente a los mismos días del mes previo y 30 días frente a los 30 anteriores. Desglose, exposición y hasta tres acciones verificables. Conciliar un cierre real y comprobar los artículos sugeridos. | Probado en Telegram y aprobado. Ajustes de legibilidad junto con el diario. |
+| Diario | Día cerrado frente a los cuatro días equivalentes anteriores, con semana y mes al corte. Indicar cuántas fechas tienen registros y distinguir un cero registrado de un día sin filas. | Implementado. Validación del dueño pendiente. |
 | Mensual | Participación por tienda, categoría y grupo. Demanda por talla y días de exposición con stock a partir de capturas fechadas. | Pendiente |
 | Trimestral | Evolución por mes y tienda, trimestre anterior e interanual al mismo avance. Referencias de proveedor cuando el cruce por código conserve el total de unidades. | Pendiente |
 | Anual | Evolución mensual, estacionalidad observada y cambio de surtido por tienda. Comparar años completos o el mismo tramo y marcar cobertura incompleta. | Pendiente |
@@ -34,4 +34,4 @@ Validar localmente con datos sintéticos, la captura del dry run si todavía est
 
 - Corte comercial del 6 de diciembre de 2026. El semanal reprodujo 38 prendas (37 directas y 1 apartada) frente a 85, el mes al día 34 frente a 25 y los 30 días 253 frente a 106. La captura de stock fue del 8 de diciembre y se usó para sugerencias actuales. El estilo 8565 de Rodeo tenía M y L amarillas guardadas en `rod-depo-07`.
 - Se verificaron 17 ventanas, una ejecución local repetible y la lectura agrupada. La captura de sesión `/tmp/7db-report-dry-run/captura.json` es opcional y temporal. Contiene datos comerciales, por lo que queda fuera de Git. Mantener en el repo pruebas sintéticas reproducibles.
-- Comprobar las pruebas locales y que el contenedor despliega el commit esperado. Probar `/report` opción `1` para el semanal. Una vez aprobado, continuar por el diario.
+- Comprobar las pruebas locales y que el contenedor despliega el commit esperado. Probar `/report` opción `1` para el semanal y `0` para el diario. Ambas opciones comparten la captura y admiten `actualizar`. Una vez aprobado el diario, continuar por el mensual.

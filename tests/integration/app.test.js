@@ -409,7 +409,7 @@ test('gasto encolado continúa una sola vez aunque falle el aviso', async () => 
 });
 
 test.each([
-  ['/report', '0', () => callSalesReportAPI],
+  ['/report', '2', () => callSalesReportAPI],
   ['/consulta_codigo', 'SYNTHETIC', () => callProductLookupAPI],
   ['/deposito', 'SYNTHETIC', () => callDepositoLookupAPI]
 ])('%s procesa una sola vez aunque falle el aviso de recepción', async (command, input, api) => {

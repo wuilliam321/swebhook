@@ -31,14 +31,14 @@ module.exports = {
             await sendTelegramMessage(
                 chatId,
                 "📊 ¿Qué período deseas para el reporte?\n" +
-                "[0] 📅 Hoy\n" +
+                "[0] 📅 Hoy · reporte comercial\n" +
                 "[1] 🗓️ Semana actual · reporte comercial\n" +
                 "[2] 📆 Semana pasada\n" +
                 "[3] 🗓️ Mes actual\n" +
                 "[4] 📆 Mes pasado\n" +
                 "[5] 📊 Trimestre actual\n" +
                 "[6] 📈 Trimestre pasado\n\n" +
-                "Envía 1 actualizar para leer de nuevo los datos del semanal.",
+                "Envía 0 actualizar o 1 actualizar para renovar la captura compartida.",
                 botToken
             );
             return;
@@ -51,8 +51,8 @@ module.exports = {
         // Only accept numbers 0-6
         const validOptions = ["0", "1", "2", "3", "4", "5", "6"];
         const input = userCommand.trim().toLowerCase();
-        const refresh = input === '1 actualizar';
-        const option = refresh ? '1' : input;
+        const refresh = input === '0 actualizar' || input === '1 actualizar';
+        const option = refresh ? input[0] : input;
 
         if (validOptions.includes(option)) {
             // Enqueue a report generation job
@@ -62,7 +62,7 @@ module.exports = {
                 originalMessageText: `/report ${option}`,
                 jobType: 'report',
                 botToken: storedBotToken,
-                ...(option === '1' ? { cut: businessDate(), refresh } : {})
+                ...(['0', '1'].includes(option) ? { cut: businessDate(), refresh } : {})
             };
 
             if (isJobDuplicate(job)) {
@@ -79,7 +79,7 @@ module.exports = {
 
             processCommandQueue();
         } else {
-            await sendTelegramMessage(chatId, "⚠️ Responde con un número entre 0 y 6 o con 1 actualizar para el semanal.", storedBotToken);
+            await sendTelegramMessage(chatId, "⚠️ Responde con un número entre 0 y 6. Para renovar la captura, usa 0 actualizar o 1 actualizar.", storedBotToken);
         }
     }
 };
