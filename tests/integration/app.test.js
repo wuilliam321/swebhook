@@ -306,8 +306,8 @@ test.each(['progress', 'confirmation'])('fallo de notificación %s no pierde ni 
 });
 
 test('comandos report, deposito y cierre conservan trabajo API', async () => {
-  await send('/report'); await reply('3'); await flush();
-  expect(callSalesReportAPI).toHaveBeenCalledWith('3');
+  await send('/report'); await reply('2'); await flush();
+  expect(callSalesReportAPI).toHaveBeenCalledWith('2');
   await send('/deposito'); await reply('DEP123'); await flush();
   expect(callDepositoLookupAPI).toHaveBeenCalledWith('DEP123');
   await send('/cierre_wuilliam'); await flush();

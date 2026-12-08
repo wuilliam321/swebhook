@@ -113,7 +113,7 @@ WhatsApp uses Meta Graph API with `GRAPH_API_TOKEN`, `PHONE_ID` and `WEBHOOK_VER
 - `/report` - Reportes comerciales y reportes financieros existentes
   - Usage: Type `/report` then select a time period (0-6)
   - Periods: Today, Current Week, Last Week, Current Month, Last Month, Current Quarter, Last Quarter
-  - `0` genera el diario y `1` el semanal al cierre local de Caracas. Comparten una captura diaria de Sheets con `GOOGLE_SHEETS_SERVICE_ACCOUNT_FILE`. Compose conserva `REPORT_CACHE_DIR` en el volumen `sales-report-cache`. `0 actualizar` o `1 actualizar` renuevan la captura. `GEMINI_API_KEY` habilita la priorización de señales y acciones. Si el modelo falla, se conserva la selección del servidor. Ver [plan.md](plan.md).
+  - `0` genera el diario, `1` el semanal, `3` el mes al día y `4` el mes anterior cerrado. Comparten una captura diaria de Sheets con `GOOGLE_SHEETS_SERVICE_ACCOUNT_FILE`. Compose conserva `REPORT_CACHE_DIR` en el volumen `sales-report-cache`, incluido un registro de display por fecha observada. Agrega `actualizar` a cualquiera de esas opciones para renovar la captura. `GEMINI_API_KEY` habilita la priorización de señales y acciones. Si el modelo falla, se conserva la selección del servidor. Ver [plan.md](plan.md).
 
 - `/consulta_codigo` - Look up product information
   - Usage: Type `/consulta_codigo` then enter a product code

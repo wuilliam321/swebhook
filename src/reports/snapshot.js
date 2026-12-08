@@ -1,33 +1,29 @@
 const fs = require('node:fs/promises');
-const { randomUUID } = require('node:crypto');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { readSalesReportSnapshot } = require('../api/salesReportSheets');
 const { businessDate } = require('./dates');
+const { writeSnapshot, recordDisplayDay, readDisplayDays } = require('./displayHistory');
 
 let pending;
+const cacheDirectory = () => process.env.REPORT_CACHE_DIR || join(tmpdir(), '7db-sales-report');
 
 async function readOrRefresh(date, refresh) {
-  const directory = process.env.REPORT_CACHE_DIR || join(tmpdir(), '7db-sales-report');
+  const directory = cacheDirectory();
   const file = join(directory, 'snapshot.json');
-  if (!refresh) {
-    try {
-      const cached = JSON.parse(await fs.readFile(file, 'utf8'));
-      if (cached.date === date && cached.snapshot?.capturedAt &&
-          Array.isArray(cached.snapshot.sales) && Array.isArray(cached.snapshot.inventory)) return cached.snapshot;
-    } catch (error) {
-      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+  try {
+    const cached = JSON.parse(await fs.readFile(file, 'utf8'));
+    if (cached.snapshot?.capturedAt && Array.isArray(cached.snapshot.sales) && Array.isArray(cached.snapshot.inventory)) {
+      await recordDisplayDay(directory, cached.snapshot, false);
+      if (!refresh && cached.date === date) return cached.snapshot;
     }
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
   }
   const snapshot = await readSalesReportSnapshot();
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-  const temporary = join(directory, `${randomUUID()}.tmp`);
-  try {
-    await fs.writeFile(temporary, JSON.stringify({ date, snapshot }), { mode: 0o600 });
-    await fs.rename(temporary, file);
-  } finally {
-    await fs.rm(temporary, { force: true });
-  }
+  await recordDisplayDay(directory, snapshot, true);
+  await writeSnapshot(file, { date, snapshot });
   return snapshot;
 }
 
@@ -43,4 +39,6 @@ async function getReportSnapshot(date = businessDate(), refresh = false) {
   return pending.request;
 }
 
-module.exports = { getReportSnapshot };
+const getDisplayHistory = (from, to) => readDisplayDays(cacheDirectory(), from, to);
+
+module.exports = { getReportSnapshot, getDisplayHistory };

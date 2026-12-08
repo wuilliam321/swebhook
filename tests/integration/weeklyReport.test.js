@@ -15,6 +15,8 @@ const { accessToken } = require('../../src/api/sheetsExpenses');
 const { getCurrentJob } = require('../../src/queue');
 const { businessDate } = require('../../src/reports/dates');
 const { buildDailyReport, renderDailyReport } = require('../../src/reports/daily');
+const { buildMonthlyReport, renderMonthlyReport } = require('../../src/reports/monthly');
+const { recordDisplayDay, readDisplayDays } = require('../../src/reports/displayHistory');
 
 const range = (header, rows) => ({ values: [header, ...rows] });
 const dateSerial = day => (Date.parse(day) - Date.UTC(1899, 11, 30)) / 86400000;
@@ -132,11 +134,49 @@ test('entrega semanal y diario con corte Caracas, comparte la captura y permite 
     expect(axios.get).toHaveBeenCalledTimes(2);
     expect(await requestReport('1')).toContain('2 frente a 3');
     expect(axios.get).toHaveBeenCalledTimes(2);
+
+    const observed = { code: 'S', size: 'M', group: 'G-S', type: 'BODY', available: 1, location: 'en-display',
+      sourceStore: 'History', sold: 'NO', reserved: 'NO', removed: 'NO' };
+    await recordDisplayDay(directory, { capturedAt: '2026-12-03T23:00:00Z', inventory: [observed] }, true);
+    await recordDisplayDay(directory, { capturedAt: '2026-12-03T23:50:00Z', inventory: [{ ...observed, available: 2 }] }, true);
+    expect((await readDisplayDays(directory, '2026-12-03', '2026-12-03'))[0].items[0].available).toBe(2);
+
+    modelReply = '["display"]';
+    const currentMonth = await requestReport('3');
+    expect(currentMonth).toContain('Reporte mensual · mes al día');
+    expect(currentMonth).toContain('Mes al día: 2 frente a 2');
+    expect(currentMonth).toContain('01/12/2026–06/12/2026 vs 01/11/2026–06/11/2026');
+    expect(currentMonth).toContain('VESTIDOS: 1 vs 2 · 50% del movimiento · -50 pp');
+    expect(currentMonth).toContain('Tallas: M (2)');
+    expect(currentMonth).toContain('Display con stock · 2/6 días con captura');
+    expect(currentMonth).toContain('History · S BODY M: 2 días observados');
+    expect(currentMonth).toContain('Revisar en History el código S');
+    const previousMonth = await requestReport('4');
+    expect(previousMonth).toContain('Reporte mensual · mes cerrado');
+    expect(previousMonth).toContain('Mes completo: 5 frente a 1 · comparación parcial');
+    expect(previousMonth).toContain('01/11/2026–30/11/2026 vs 01/10/2026–31/10/2026');
+    expect(previousMonth).toContain('Display con stock · 0/30 días con captura');
+    expect(previousMonth).not.toContain('History · S BODY M');
+    expect(axios.get).toHaveBeenCalledTimes(2);
   } finally {
     jest.useRealTimers();
     delete process.env.REPORT_CACHE_DIR;
     await fs.rm(directory, { recursive: true, force: true });
   }
+});
+
+test('mensual computa exposición por tienda y variante, con faltantes entre capturas', () => {
+  const snapshot = { capturedAt: '2026-03-31T22:30:00Z', inventory: [], sales: [
+    { date: '2026-02-01', op: 'Venta Directa', qty: 1, store: 'Rodeo', code: 'A', group: '100', parent: 'VESTIDOS' },
+    { date: '2026-03-31', op: 'Venta Directa', qty: 1, store: 'Rodeo', code: 'A', group: '100', parent: 'VESTIDOS' },
+  ] };
+  const items = [{ code: 'A', store: 'History', available: 1 }, { code: 'A', store: 'Rodeo', available: 1 }];
+  const history = [{ date: '2026-03-01', items }, { date: '2026-03-25', items }];
+  const report = buildMonthlyReport(snapshot, history, '2026-03-31');
+  expect(report.comparison.previous.to).toBe('2026-02-28');
+  expect(report.comparison.percentage).toBeNull();
+  expect(report.display.candidates).toEqual([{ ...items[0], daysObserved: 2 }]);
+  expect(renderMonthlyReport(report, [])).toContain('2/31 días con captura');
 });
 
 test('diario conserva el cero registrado y excluye las fechas sin filas del promedio', () => {

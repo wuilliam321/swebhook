@@ -9,6 +9,14 @@ const { sendAttendanceResult, sendTelegramMessage, sendOutfitPhoto, sendProductD
 const { buildOutfitSummary, normalizeBase64Image } = require('./outfit'); // Assuming moved to src/outfit.js
 const { generateWeeklyReport } = require('./reports/weeklyDelivery');
 const { generateDailyReport } = require('./reports/daily');
+const { generateMonthlyReport } = require('./reports/monthly');
+
+const commercialReports = new Map([
+    ['0', { label: 'diario', type: 'daily', generate: generateDailyReport }],
+    ['1', { label: 'semanal', type: 'weekly', generate: generateWeeklyReport }],
+    ['3', { label: 'mensual', type: 'monthly', generate: generateMonthlyReport }],
+    ['4', { label: 'mensual', type: 'monthly', generate: generateMonthlyReport, closed: true }],
+]);
 
 const commandQueue = [];
 function enqueueJob(job) {
@@ -213,16 +221,15 @@ async function processNextJob() {
         if (jobType === 'report') {
             // Handle report generation job
             const { period, cut, refresh } = currentJob;
-            if (period === '0' || period === '1') {
-                const daily = period === '0';
-                const generate = daily ? generateDailyReport : generateWeeklyReport;
-                const label = daily ? 'diario' : 'semanal';
+            const commercial = commercialReports.get(period);
+            if (commercial) {
+                const { generate, label, type, closed } = commercial;
                 try {
-                    const reportText = await generate({ cut, refresh });
+                    const reportText = await generate({ cut, refresh, closed });
                     await sendTelegramMessage(chatId, reportText, token);
                     completed = true;
                 } catch (error) {
-                    console.error(JSON.stringify({ event: daily ? 'daily_report_failed' : 'weekly_report_failed', operationId: currentJob.operationId, ...errorDetails(error) }));
+                    console.error(JSON.stringify({ event: `${type}_report_failed`, operationId: currentJob.operationId, ...errorDetails(error) }));
                     await sendErrorNotice(chatId, `⚠️ No pude entregar el reporte ${label}: ${failureReason(error, 'los datos del reporte')}. Puedes solicitarlo de nuevo.`, token, currentJob.operationId);
                 }
                 return;

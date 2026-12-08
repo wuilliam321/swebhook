@@ -2,6 +2,7 @@ const { isSheetError } = require('../api/salesReportSheets');
 const { shiftDate } = require('./dates');
 const { stores, categoryName, sum, groupBy, rank, createPeriods, unitsRecorded, compare, toDatePeriods, rankVariants } = require('./metrics');
 const { dateTime, renderRank, states, comparisonText } = require('./format');
+const { availableStock, onDisplay } = require('./displayHistory');
 
 const warehouses = new Map([
   ['Deposito/Rodeo', 'Rodeo'], ['Deposito/History', 'History'], ['Mesanina/Rodeo', 'Rodeo'],
@@ -10,9 +11,8 @@ const key = (...values) => JSON.stringify(values);
 
 function buildActions(inventory, week, recent, leadingCategory) {
   const byCode = groupBy(inventory, row => row.code);
-  const available = inventory.filter(row => byCode.get(row.code).length === 1 && row.available > 0 &&
-    row.sold === 'NO' && row.reserved === 'NO' && row.removed === 'NO');
-  const display = available.filter(row => stores.includes(row.sourceStore) && row.location.toLowerCase() === 'en-display');
+  const available = availableStock(inventory, byCode);
+  const display = available.filter(onDisplay);
   const inDisplay = new Set(display.map(row => key(row.sourceStore, row.group)));
   const recentGroups = groupBy(recent, row => key(row.store, row.group));
   const weeklyGroups = groupBy(week, row => key(row.store, row.group));

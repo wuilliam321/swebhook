@@ -2,6 +2,7 @@ const { enqueueJob, processCommandQueue, isJobDuplicate } = require('../queue');
 const { sendTelegramMessage, sendTelegramNotice } = require('../api/telegram');
 const { markEffect } = require('../conversations');
 const { businessDate } = require('../reports/dates');
+const commercialOptions = ['0', '1', '3', '4'];
 
 /**
  * Command to generate financial reports.
@@ -34,11 +35,11 @@ module.exports = {
                 "[0] 📅 Hoy · reporte comercial\n" +
                 "[1] 🗓️ Semana actual · reporte comercial\n" +
                 "[2] 📆 Semana pasada\n" +
-                "[3] 🗓️ Mes actual\n" +
-                "[4] 📆 Mes pasado\n" +
+                "[3] 🗓️ Mes actual · reporte comercial\n" +
+                "[4] 📆 Mes pasado · reporte comercial\n" +
                 "[5] 📊 Trimestre actual\n" +
                 "[6] 📈 Trimestre pasado\n\n" +
-                "Envía 0 actualizar o 1 actualizar para renovar la captura compartida.",
+                "Agrega actualizar a 0, 1, 3 o 4 para renovar la captura compartida.",
                 botToken
             );
             return;
@@ -51,7 +52,7 @@ module.exports = {
         // Only accept numbers 0-6
         const validOptions = ["0", "1", "2", "3", "4", "5", "6"];
         const input = userCommand.trim().toLowerCase();
-        const refresh = input === '0 actualizar' || input === '1 actualizar';
+        const refresh = commercialOptions.some(value => input === `${value} actualizar`);
         const option = refresh ? input[0] : input;
 
         if (validOptions.includes(option)) {
@@ -62,7 +63,7 @@ module.exports = {
                 originalMessageText: `/report ${option}`,
                 jobType: 'report',
                 botToken: storedBotToken,
-                ...(['0', '1'].includes(option) ? { cut: businessDate(), refresh } : {})
+                ...(commercialOptions.includes(option) ? { cut: businessDate(), refresh } : {})
             };
 
             if (isJobDuplicate(job)) {
@@ -79,7 +80,7 @@ module.exports = {
 
             processCommandQueue();
         } else {
-            await sendTelegramMessage(chatId, "⚠️ Responde con un número entre 0 y 6. Para renovar la captura, usa 0 actualizar o 1 actualizar.", storedBotToken);
+            await sendTelegramMessage(chatId, "⚠️ Responde con un número entre 0 y 6. Puedes agregar actualizar a 0, 1, 3 o 4.", storedBotToken);
         }
     }
 };
