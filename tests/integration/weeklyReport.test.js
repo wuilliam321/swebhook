@@ -17,6 +17,7 @@ const { businessDate } = require('../../src/reports/dates');
 const { buildDailyReport, renderDailyReport } = require('../../src/reports/daily');
 const { buildMonthlyReport, renderMonthlyReport } = require('../../src/reports/monthly');
 const { buildQuarterlyReport } = require('../../src/reports/quarterly');
+const { buildAnnualReport, renderAnnualReport } = require('../../src/reports/annual');
 const { recordDisplayDay, readDisplayDays } = require('../../src/reports/displayHistory');
 
 const range = (header, rows) => ({ values: [header, ...rows] });
@@ -178,11 +179,60 @@ test('entrega semanal y diario con corte Caracas, comparte la captura y permite 
     expect(previousQuarter).toContain('01/07/2026–30/09/2026 vs 01/07/2025–30/09/2025');
     expect(previousQuarter).not.toContain('Proveedor X · R-1');
     expect(axios.get).toHaveBeenCalledTimes(2);
+
+    const thisYear = await requestReport('7');
+    expect(thisYear).toContain('Reporte anual · 2026 al día');
+    expect(thisYear).toContain('Movimiento registrado: 8 · 01/01/2026–06/12/2026');
+    expect(thisYear).toContain('Comparación interanual: 8 frente a sin registros · comparación parcial');
+    expect(thisYear).toContain('El inicio del período queda fuera de la cobertura registrada');
+    expect(thisYear).toContain('Dic (parcial): 2 vs sin registros');
+    expect(thisYear).not.toContain('Picos que coinciden');
+    const lastYear = await requestReport('8');
+    expect(lastYear).toContain('Reporte anual · 2025 cerrado');
+    expect(lastYear).toContain('Movimiento registrado: sin registros · 01/01/2025–31/12/2025');
+    expect(axios.get).toHaveBeenCalledTimes(2);
+    expect(await requestReport('7 actualizar')).toContain('Reporte anual · 2026 al día');
+    expect(axios.get).toHaveBeenCalledTimes(3);
   } finally {
     jest.useRealTimers();
     delete process.env.REPORT_CACHE_DIR;
     await fs.rm(directory, { recursive: true, force: true });
   }
+});
+
+test('anual separa el total del año del tramo comparable y concilia meses y tiendas', () => {
+  const sale = (date, qty, store = 'Rodeo') => ({ date, qty, op: 'Venta Directa', code: 'A', store, parent: 'VESTIDOS' });
+  const snapshot = { capturedAt: '2026-12-08T22:00:00Z', sales: [
+    sale('2025-01-04', 2), sale('2025-07-11', 1), sale('2025-08-11', 2), sale('2025-09-11', 3),
+    sale('2025-10-11', 4), sale('2025-11-11', 10), sale('2025-12-06', 3),
+    sale('2026-01-01', 5), sale('2026-01-04', 4), sale('2026-07-11', 1), sale('2026-08-11', 2), sale('2026-09-11', 3),
+    sale('2026-10-11', 5), sale('2026-11-11', 15), sale('2026-12-06', 5, 'History'), sale('2026-12-07', 99),
+  ] };
+  const annual = buildAnnualReport(snapshot, '2026-12-06');
+  expect(annual.selected.total).toBe(40);
+  expect(annual.comparison.current.from).toBe('2026-01-04');
+  expect(annual.comparison.previous.from).toBe('2025-01-04');
+  expect(annual.comparison.current.total).toBe(35);
+  expect(annual.comparison.previous.total).toBe(25);
+  expect(annual.months.reduce((total, row) => total + (row.units ?? 0), 0)).toBe(35);
+  expect(annual.months.reduce((total, row) => total + (row.prior ?? 0), 0)).toBe(25);
+  expect(annual.byStore.reduce((total, row) => total + (row.units ?? 0), 0)).toBe(35);
+  expect(annual.peaks.map(row => row.month)).toContain('Nov');
+  const text = renderAnnualReport(annual, []);
+  expect(text).toContain('El detalle usa las fechas comunes disponibles');
+  expect(text).toContain('Ene (parcial): 4 vs 2');
+  expect(text).toContain('Dic (parcial): 5 vs 3');
+});
+
+test('anual conserva el 29 de febrero en el total y lo separa del comparable al corte', () => {
+  const sale = (date, qty) => ({ date, qty, op: 'Venta Directa', code: 'A', store: 'Rodeo', parent: 'VESTIDOS' });
+  const snapshot = { sales: [sale('2027-01-01', 1), sale('2027-02-28', 2), sale('2028-02-28', 4), sale('2028-02-29', 3)] };
+  const annual = buildAnnualReport(snapshot, '2028-02-29');
+  expect(annual.selected.total).toBe(7);
+  expect(annual.comparison.current.to).toBe('2028-02-28');
+  expect(annual.comparison.current.total).toBe(4);
+  expect(annual.comparison.previous.to).toBe('2027-02-28');
+  expect(annual.comparison.previous.total).toBe(3);
 });
 
 test('trimestral exige dos meses completos para una señal interanual sostenida', () => {

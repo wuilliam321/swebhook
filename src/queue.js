@@ -11,6 +11,7 @@ const { generateWeeklyReport } = require('./reports/weeklyDelivery');
 const { generateDailyReport } = require('./reports/daily');
 const { generateMonthlyReport } = require('./reports/monthly');
 const { generateQuarterlyReport } = require('./reports/quarterly');
+const { generateAnnualReport } = require('./reports/annual');
 
 const commercialReports = new Map([
     ['0', { label: 'diario', type: 'daily', generate: generateDailyReport }],
@@ -19,6 +20,8 @@ const commercialReports = new Map([
     ['4', { label: 'mensual', type: 'monthly', generate: generateMonthlyReport, closed: true }],
     ['5', { label: 'trimestral', type: 'quarterly', generate: generateQuarterlyReport }],
     ['6', { label: 'trimestral', type: 'quarterly', generate: generateQuarterlyReport, closed: true }],
+    ['7', { label: 'anual', type: 'annual', generate: generateAnnualReport }],
+    ['8', { label: 'anual', type: 'annual', generate: generateAnnualReport, closed: true }],
 ]);
 
 const commandQueue = [];

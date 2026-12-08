@@ -63,7 +63,7 @@ describe('Command: Report', () => {
 
         expect(enqueueJob).not.toHaveBeenCalled();
         expect(context.chatStates[123]).toBeDefined(); // State should remain
-        expect(sendTelegramMessage).toHaveBeenCalledWith(123, expect.stringContaining('un número entre 0 y 6'), 'token123');
+        expect(sendTelegramMessage).toHaveBeenCalledWith(123, expect.stringContaining('un número entre 0 y 8'), 'token123');
     });
 
     test('execute Step 2: should notify if job is duplicate', async () => {
