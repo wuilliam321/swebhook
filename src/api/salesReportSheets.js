@@ -1,0 +1,94 @@
+const axios = require('axios').default;
+const { accessToken } = require('./sheetsExpenses');
+
+const spreadsheetId = '14emKnCtKU3emEEo1Vpdjyubvqw415JejY6fNK5uSIVk';
+const columns = [
+  ['Ventas_MASTER!A1:B', ['Codigo', 'Cant']],
+  ['Ventas_MASTER!D1:G', ['Fecha', 'Tipo de Operacion', '# Doc', 'Tienda']],
+  ['Ventas_MASTER!K1:K', ['Grupo']],
+  ['Ventas_MASTER!R1:S', ['Categoria', 'Categoria_Padre']],
+  ["'Inventario en Tienda'!A2:A", ['CODIGO']],
+  ["'Inventario en Tienda'!C2:D", ['TIPO', 'GRUPO']],
+  ["'Inventario en Tienda'!G2:J", ['TALLA', 'COLOR', 'CANTIDAD', 'DISPONIBLE']],
+  ["'Inventario en Tienda'!R2:S", ['Vendido', 'Apartado']],
+  ["'Inventario en Tienda'!U2:U", ['Tienda']],
+  ["'Inventario en Tienda'!Z2:Z", ['Quitado']],
+  ["'Inventario en Tienda'!AG2:AG", ['Ubic. Dep.']],
+];
+
+const text = value => String(value ?? '').trim();
+const isSheetError = value => /^#(?:N\/A|REF!|VALUE!|ERROR!|DIV\/0!|NUM!|NAME\?|NULL!)/.test(value);
+
+function pairSameDayApartados(sales) {
+  const matches = new Map();
+  for (const row of sales) {
+    if (!row.doc || !row.store || !['Apartado', 'Retiro Apartado'].includes(row.op)) continue;
+    const key = JSON.stringify([row.store, row.doc, row.code, row.date]);
+    if (!matches.has(key)) matches.set(key, { apartados: [], retiros: [] });
+    const match = matches.get(key);
+    (row.op === 'Apartado' ? match.apartados : match.retiros).push(row.row);
+  }
+  let ambiguousPairs = 0;
+  const pairs = new Map();
+  for (const { apartados, retiros } of matches.values()) {
+    if (!apartados.length || !retiros.length) continue;
+    if (apartados.length === 1 && retiros.length === 1) pairs.set(apartados[0], retiros[0]);
+    else ambiguousPairs++;
+  }
+  return { pairs, ambiguousPairs };
+}
+
+function prepareSnapshot(valueRanges, capturedAt) {
+  if (valueRanges?.length !== columns.length) throw new Error('Google Sheets devolvió columnas incompletas');
+  const [codes, events, groups, categories, stockCodes, types, balances, flags, stores, removed, locations] =
+    valueRanges.map(({ values }, index) => {
+      if (JSON.stringify(values?.[0]) !== JSON.stringify(columns[index][1])) {
+        throw new Error(`Encabezado inesperado en ${columns[index][0]}`);
+      }
+      return values;
+    });
+  let invalidSales = 0;
+  const sales = codes.slice(1).flatMap(([rawCode, qty], i) => {
+    const code = text(rawCode);
+    const [serial, rawOp, doc, store] = events[i + 1] ?? [];
+    const op = text(rawOp);
+    if (!code && !op) return [];
+    const date = Number.isInteger(serial) && serial > 0 && serial < 2958466
+      ? new Date(Date.UTC(1899, 11, 30 + serial)).toISOString().slice(0, 10) : null;
+    if (!code || isSheetError(code) || !date || !Number.isFinite(qty) || !op || isSheetError(op)) {
+      invalidSales++;
+      return [];
+    }
+    const [group] = groups[i + 1] ?? [];
+    const [category, parent] = categories[i + 1] ?? [];
+    return [{ row: i + 2, code, qty, date, op, doc: text(doc), store: text(store),
+      group: text(group), category: text(category), parent: text(parent) }];
+  });
+  const inventory = stockCodes.slice(1).flatMap(([rawCode], i) => {
+    const code = text(rawCode);
+    if (!code || isSheetError(code)) return [];
+    const [type, group] = types[i + 1] ?? [];
+    const [size, color, , available] = balances[i + 1] ?? [];
+    const [sold, reserved] = flags[i + 1] ?? [];
+    return [{ row: i + 3, code, type: text(type), group: text(group), size: text(size), color: text(color),
+      available: Number.isFinite(available) ? available : null, sold: text(sold), reserved: text(reserved),
+      sourceStore: text(stores[i + 1]?.[0]), removed: text(removed[i + 1]?.[0]), location: text(locations[i + 1]?.[0]) }];
+  });
+  const { pairs, ambiguousPairs } = pairSameDayApartados(sales);
+  return { capturedAt, invalidSales, ambiguousPairs, inventory,
+    sales: sales.map(({ row, code, qty, date, op, store, group, category, parent }) => ({
+      row, code, qty, date, op, store, group, category, parent, pairedWithdrawalRow: pairs.get(row) ?? null,
+    })) };
+}
+
+async function readSalesReportSnapshot() {
+  const token = await accessToken({ readOnly: true, timeout: 10000 });
+  const params = new URLSearchParams({ valueRenderOption: 'UNFORMATTED_VALUE', fields: 'valueRanges(values)' });
+  for (const [range] of columns) params.append('ranges', range);
+  const { data } = await axios.get(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchGet`, {
+    params, headers: { Authorization: `Bearer ${token}` }, timeout: 20000,
+  });
+  return prepareSnapshot(data.valueRanges, new Date().toISOString());
+}
+
+module.exports = { readSalesReportSnapshot, isSheetError };

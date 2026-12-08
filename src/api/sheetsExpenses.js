@@ -4,12 +4,13 @@ const axios = require('axios').default;
 const { GOOGLE_SHEETS_SERVICE_ACCOUNT_FILE, HISTORY_SPREADSHEET_ID, RODEO_SPREADSHEET_ID } = require('../config');
 const SHEET = 'Registro de gastos';
 function b64(value) { return Buffer.from(value).toString('base64url'); }
-async function accessToken() {
+async function accessToken({ readOnly = false, timeout } = {}) {
     if (!GOOGLE_SHEETS_SERVICE_ACCOUNT_FILE) throw new Error('GOOGLE_SHEETS_SERVICE_ACCOUNT_FILE no está configurada');
     const account = JSON.parse(fs.readFileSync(GOOGLE_SHEETS_SERVICE_ACCOUNT_FILE)); const now = Math.floor(Date.now() / 1000);
-    const unsigned = `${b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))}.${b64(JSON.stringify({ iss: account.client_email, scope: 'https://www.googleapis.com/auth/spreadsheets', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 300 }))}`;
+    const scope = `https://www.googleapis.com/auth/spreadsheets${readOnly ? '.readonly' : ''}`;
+    const unsigned = `${b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' }))}.${b64(JSON.stringify({ iss: account.client_email, scope, aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 300 }))}`;
     const assertion = `${unsigned}.${crypto.createSign('RSA-SHA256').update(unsigned).end().sign(account.private_key, 'base64url')}`;
-    return (await axios.post('https://oauth2.googleapis.com/token', new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }))).data.access_token;
+    return (await axios.post('https://oauth2.googleapis.com/token', new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }), ...(timeout ? [{ timeout }] : []))).data.access_token;
 }
 function isDateCell(cell) {
     if (!cell || cell.userEnteredValue?.formulaValue) return false;

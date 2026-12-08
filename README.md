@@ -48,7 +48,7 @@ The `/telegram` webhook receives updates. Replies and photos use the Telegram Bo
 | System | Repository / configuration | Telegram commands and API calls |
 | --- | --- | --- |
 | Financial backend | [`../7db-family-financial`](../7db-family-financial), `PAGOMOVIL_API_URL` | `/pagomovil_*` calls `POST /pagomovil`; `/cierre_*` calls `POST /cierre`; `/cashea_abonos` calls `POST /bnc`; `/gasto` calls `POST /spending`; `/marcar` calls `POST /asistencia`. |
-| Inventory backend | [`../7db-inventariodb`](../7db-inventariodb), `INVENTORY_API_URL` | `/consulta_codigo` calls `POST /consulta_producto`; `/deposito` calls `POST /deposito`; `/report` calls `POST /reporte_ventas`; `/outfit` calls `POST /outfit`. |
+| Inventory backend | [`../7db-inventariodb`](../7db-inventariodb), `INVENTORY_API_URL` | `/consulta_codigo` calls `POST /consulta_producto`; `/deposito` calls `POST /deposito`; the legacy periods of `/report` call `POST /reporte_ventas`; `/outfit` calls `POST /outfit`. |
 | OpenAI Responses API | `OPENAI_API_KEY`, optional `OPENAI_EXPENSE_MODEL` | `/gasto_history` and `/gasto_rodeo` extract structured expenses through `POST https://api.openai.com/v1/responses`. |
 | Google Sheets API | `GOOGLE_SHEETS_SERVICE_ACCOUNT_FILE`, optional `HISTORY_SPREADSHEET_ID` and `RODEO_SPREADSHEET_ID` | `/gasto_history` and `/gasto_rodeo` write to the `Registro de gastos` sheet after authenticating with a Google service account. |
 | Firebase Realtime Database | `FIREBASE_SERVICE_ACCOUNT` or `FIREBASE_SERVICE_ACCOUNT_PATH` | `/marcar` reads reminders from `7db-adm/reminders`; successful reads are cached in memory for 24 hours. |
@@ -110,9 +110,10 @@ WhatsApp uses Meta Graph API with `GRAPH_API_TOKEN`, `PHONE_ID` and `WEBHOOK_VER
       - With caption: Processed immediately.
       - Without caption: Bot will ask you to send the text (amount/description).
 
-- `/report` - Generate financial reports
+- `/report` - Reportes comerciales y reportes financieros existentes
   - Usage: Type `/report` then select a time period (0-6)
   - Periods: Today, Current Week, Last Week, Current Month, Last Month, Current Quarter, Last Quarter
+  - La opción `1` genera el semanal comercial al cierre local de Caracas. Lee Sheets una vez por día con `GOOGLE_SHEETS_SERVICE_ACCOUNT_FILE` y guarda la captura en `REPORT_CACHE_DIR`. Compose conserva ese directorio en el volumen `sales-report-cache`. La opción `1 actualizar` vuelve a consultar Sheets. `GEMINI_API_KEY` habilita la priorización de acciones y, si el modelo falla, se entrega el orden calculado en el servidor. Ver [plan.md](plan.md).
 
 - `/consulta_codigo` - Look up product information
   - Usage: Type `/consulta_codigo` then enter a product code

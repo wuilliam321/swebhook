@@ -1,0 +1,125 @@
+process.env.PORT = '8000';
+process.env.TELEGRAM_TOKEN = '123456:test';
+process.env.TELEGRAM_TOKEN_SEPTIMODIABOUTIQUE_BOT = process.env.TELEGRAM_TOKEN;
+process.env.GEMINI_API_KEY = 'test';
+
+jest.mock('axios', () => ({ default: { get: jest.fn(), post: jest.fn() } }));
+jest.mock('../../src/api/sheetsExpenses', () => ({ accessToken: jest.fn().mockResolvedValue('test-token') }));
+
+const fs = require('node:fs/promises');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const axios = require('axios').default;
+const app = require('../../src/app');
+const { accessToken } = require('../../src/api/sheetsExpenses');
+const { getCurrentJob } = require('../../src/queue');
+const { businessDate } = require('../../src/reports/dates');
+
+const range = (header, rows) => ({ values: [header, ...rows] });
+const dateSerial = day => (Date.parse(day) - Date.UTC(1899, 11, 30)) / 86400000;
+const sale = (day, item, qty, operation, doc = '', store = 'Rodeo') => ({ day, item, qty, operation, doc, store });
+
+const sales = [
+  sale('2026-10-08', 'X', 1, 'Venta Directa'),
+  sale('2026-11-06', 'X', 2, 'Venta Directa'),
+  sale('2026-11-25', 'X', 3, 'Venta Directa'),
+  sale('2026-12-06', 'A', 1, 'Apartado', 'doc-interno'),
+  sale('2026-12-06', 'A', 0, 'Retiro Apartado', 'doc-interno'),
+  sale('2026-12-06', 'B', 1, 'Apartado'),
+  sale('2026-12-06', 'Y', -1, 'Devolución'),
+  sale('2026-12-07', 'B', 1, 'Venta Directa'),
+];
+
+const stock = [
+  ['A', 'VESTIDO', 'G-A', 'Deposito/Rodeo', 'rod-25'],
+  ['A2', 'VESTIDO', 'G-A', 'Mesanina/Rodeo', 'rod-39'],
+  ['S', 'BODY', 'G-S', 'History', 'en-display'],
+  ['B', 'TOP', 'G-B', 'Mesanina/Rodeo', 'rod-77'],
+];
+
+const valueRanges = [
+  range(['Codigo', 'Cant'], sales.map(row => [row.item, row.qty])),
+  range(['Fecha', 'Tipo de Operacion', '# Doc', 'Tienda'], sales.map(row => [dateSerial(row.day), row.operation, row.doc, row.store])),
+  range(['Grupo'], sales.map(row => [`G-${row.item}`])),
+  range(['Categoria', 'Categoria_Padre'], sales.map(row => ['VESTIDO', row.item === 'B' ? '#N/A' : 'VESTIDOS'])),
+  range(['CODIGO'], stock.map(row => [row[0]])),
+  range(['TIPO', 'GRUPO'], stock.map(row => row.slice(1, 3))),
+  range(['TALLA', 'COLOR', 'CANTIDAD', 'DISPONIBLE'], stock.map(() => ['M', 'Amarillo', 1, 1])),
+  range(['Vendido', 'Apartado'], stock.map(() => ['NO', 'NO'])),
+  range(['Tienda'], stock.map(row => [row[3]])),
+  range(['Quitado'], stock.map(() => ['NO'])),
+  range(['Ubic. Dep.'], stock.map(row => [row[4]])),
+];
+
+const route = app._router.stack.find(layer => layer.route?.path === '/telegram').route.stack[0].handle;
+let sequence = 0;
+async function send(text) {
+  const body = { update_id: ++sequence, message: { message_id: ++sequence, from: { id: 1 }, chat: { id: 10, type: 'private' }, text } };
+  const reply = { status(code) { this.code = code; return this; }, send() { return this; } };
+  await route({ body, params: {} }, reply);
+  expect(reply.code).toBe(200);
+}
+
+async function requestWeekly(option = '1') {
+  await send('/report');
+  await send(option);
+  for (let attempt = 0; getCurrentJob() && attempt < 100; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  expect(getCurrentJob()).toBeNull();
+  return axios.post.mock.calls.filter(([url]) => url.endsWith('/sendMessage')).at(-1)[1].text.replace(/\\/g, '');
+}
+
+test('entrega semanal, mantiene el corte Caracas, reutiliza la captura y permite refrescar', async () => {
+  jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'nextTick', 'setImmediate'] });
+  jest.setSystemTime(new Date('2026-12-07T01:00:00Z'));
+  expect(businessDate()).toBe('2026-12-06');
+  const directory = await fs.mkdtemp(join(tmpdir(), 'weekly-report-test-'));
+  process.env.REPORT_CACHE_DIR = directory;
+  let modelReply = '["revisar-1","exhibir-1"]';
+  const prompts = [];
+  axios.get.mockImplementation(async (url) => {
+    if (!url.endsWith('/values:batchGet')) throw new Error('unexpected get');
+    return { data: { valueRanges } };
+  });
+  axios.post.mockImplementation(async (url, payload) => {
+    if (url.endsWith(':generateContent')) {
+      prompts.push(payload.contents[0].parts[0].text);
+      return { data: { candidates: [{ content: { parts: [{ text: modelReply }] } }] } };
+    }
+    if (!url.startsWith('https://api.telegram.org/')) throw new Error('unexpected post');
+    return { data: { result: { message_id: ++sequence } } };
+  });
+  try {
+    const first = await requestWeekly();
+    expect(first).toContain('corte 2026-12-06');
+    expect(first).toContain('Semana (2026-11-30 a 2026-12-06): 2 frente a 3');
+    expect(first).toContain('Directas: 1 · Apartadas: 1 · Devoluciones aparte: 1');
+    expect(first).toContain('Mes al día (2026-12-01 a 2026-12-06): 2 frente a 2');
+    expect(first).toContain('Últimos 30 días (2026-11-07 a 2026-12-06): 5 frente a 3');
+    expect(first).toContain('Sin categoría válida (1)');
+    expect(first).toContain('History sin registros');
+    expect(first.indexOf('Revisar display')).toBeLessThan(first.indexOf('Revisar exhibición'));
+    expect(first).toContain('Deposito/Rodeo, rod-25');
+    expect(first).not.toContain('Mesanina/Rodeo, rod-39');
+    expect(first).not.toContain('Evaluar una prueba de publicidad');
+    expect(axios.get).toHaveBeenCalledTimes(1);
+    expect(accessToken).toHaveBeenCalledWith({ readOnly: true, timeout: 10000 });
+    expect(axios.get.mock.calls[0][1].params.getAll('ranges')).toHaveLength(11);
+    expect(await fs.readFile(join(directory, 'snapshot.json'), 'utf8')).not.toContain('doc-interno');
+    expect(prompts[0]).not.toContain('doc-interno');
+
+    modelReply = '["inventado"]';
+    const fallback = await requestWeekly();
+    expect(fallback).toContain('Evaluar una prueba de publicidad');
+    expect(fallback).not.toContain('inventado');
+    expect(axios.get).toHaveBeenCalledTimes(1);
+
+    expect(await requestWeekly('1 actualizar')).toContain('2 frente a 3');
+    expect(axios.get).toHaveBeenCalledTimes(2);
+  } finally {
+    jest.useRealTimers();
+    delete process.env.REPORT_CACHE_DIR;
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+});

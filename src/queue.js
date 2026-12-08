@@ -7,6 +7,7 @@ const { callSalesReportAPI, callOutfitGeneratorAPI, callProductLookupAPI, callDe
 const { callAsistenciaAPI } = require('./api/asistencia');
 const { sendAttendanceResult, sendTelegramMessage, sendOutfitPhoto, sendProductDetails, sendDepositoDetails } = require('./api/telegram');
 const { buildOutfitSummary, normalizeBase64Image } = require('./outfit'); // Assuming moved to src/outfit.js
+const { generateWeeklyReport } = require('./reports/weeklyDelivery');
 
 const commandQueue = [];
 function enqueueJob(job) {
@@ -40,7 +41,7 @@ function isJobDuplicate(job) {
             case 'gasto':
                 return j.spending === job.spending && j.fileId === job.fileId;
             case 'report':
-                return j.period === job.period;
+                return j.period === job.period && j.cut === job.cut && !!j.refresh === !!job.refresh;
             case 'product_lookup':
             case 'deposito_lookup':
                 return j.code === job.code;
@@ -210,7 +211,18 @@ async function processNextJob() {
 
         if (jobType === 'report') {
             // Handle report generation job
-            const { period } = currentJob;
+            const { period, cut, refresh } = currentJob;
+            if (period === '1') {
+                try {
+                    const reportText = await generateWeeklyReport({ cut, refresh });
+                    await sendTelegramMessage(chatId, reportText, token);
+                    completed = true;
+                } catch (error) {
+                    console.error(JSON.stringify({ event: 'weekly_report_failed', operationId: currentJob.operationId, ...errorDetails(error) }));
+                    await sendErrorNotice(chatId, `⚠️ No pude entregar el reporte semanal: ${failureReason(error, 'los datos del reporte')}. Puedes solicitarlo de nuevo.`, token, currentJob.operationId);
+                }
+                return;
+            }
             const result = await callSalesReportAPI(period);
 
             if (result.success) {
