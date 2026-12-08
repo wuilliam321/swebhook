@@ -16,6 +16,7 @@ const { getCurrentJob } = require('../../src/queue');
 const { businessDate } = require('../../src/reports/dates');
 const { buildDailyReport, renderDailyReport } = require('../../src/reports/daily');
 const { buildMonthlyReport, renderMonthlyReport } = require('../../src/reports/monthly');
+const { buildQuarterlyReport } = require('../../src/reports/quarterly');
 const { recordDisplayDay, readDisplayDays } = require('../../src/reports/displayHistory');
 
 const range = (header, rows) => ({ values: [header, ...rows] });
@@ -52,6 +53,8 @@ const valueRanges = [
   range(['Tienda'], stock.map(row => [row[3]])),
   range(['Quitado'], stock.map(() => ['NO'])),
   range(['Ubic. Dep.'], stock.map(row => [row[4]])),
+  range(['CODIGO'], [['X'], ['X'], ['A'], ['A']]),
+  range(['Proveedor', 'Codigo Proveedor'], [['Proveedor X', 'R-1'], ['Proveedor X', 'R-1'], ['Proveedor A', 'R-1'], ['Proveedor A', 'R-2']]),
 ];
 
 const route = app._router.stack.find(layer => layer.route?.path === '/telegram').route.stack[0].handle;
@@ -109,7 +112,7 @@ test('entrega semanal y diario con corte Caracas, comparte la captura y permite 
     expect(first).not.toContain('Evaluar una prueba de publicidad');
     expect(axios.get).toHaveBeenCalledTimes(1);
     expect(accessToken).toHaveBeenCalledWith({ readOnly: true, timeout: 10000 });
-    expect(axios.get.mock.calls[0][1].params.getAll('ranges')).toHaveLength(11);
+    expect(axios.get.mock.calls[0][1].params.getAll('ranges')).toHaveLength(13);
     expect(await fs.readFile(join(directory, 'snapshot.json'), 'utf8')).not.toContain('doc-interno');
     expect(prompts[0]).not.toContain('doc-interno');
 
@@ -158,11 +161,43 @@ test('entrega semanal y diario con corte Caracas, comparte la captura y permite 
     expect(previousMonth).toContain('Display con stock · 0/30 días con captura');
     expect(previousMonth).not.toContain('History · S BODY M');
     expect(axios.get).toHaveBeenCalledTimes(2);
+
+    modelReply = '["referencia"]';
+    const currentQuarter = await requestReport('5');
+    expect(currentQuarter).toContain('Reporte trimestral · trimestre al día');
+    expect(currentQuarter).toContain('Contra trimestre anterior: 8 frente a sin registros');
+    expect(currentQuarter).toContain('01/10/2026–06/12/2026 vs 01/07/2026–05/09/2026');
+    expect(currentQuarter).toContain('01/10/2026–06/12/2026 vs 01/10/2025–06/12/2025');
+    expect(currentQuarter).toContain('6/8 prendas vinculadas · 1 sin referencia · 1 ambiguas');
+    expect(currentQuarter).toContain('Proveedor X · R-1: 6 prendas en 2 meses · anterior sin base · interanual sin base');
+    expect(currentQuarter).toContain('Revisar Proveedor X · R-1');
+
+    const previousQuarter = await requestReport('6');
+    expect(previousQuarter).toContain('Reporte trimestral · trimestre cerrado');
+    expect(previousQuarter).toContain('01/07/2026–30/09/2026 vs 01/04/2026–30/06/2026');
+    expect(previousQuarter).toContain('01/07/2026–30/09/2026 vs 01/07/2025–30/09/2025');
+    expect(previousQuarter).not.toContain('Proveedor X · R-1');
+    expect(axios.get).toHaveBeenCalledTimes(2);
   } finally {
     jest.useRealTimers();
     delete process.env.REPORT_CACHE_DIR;
     await fs.rm(directory, { recursive: true, force: true });
   }
+});
+
+test('trimestral exige dos meses completos para una señal interanual sostenida', () => {
+  const sale = (date, qty) => ({ date, qty, op: 'Venta Directa', code: 'A', store: 'Rodeo', parent: 'VESTIDOS' });
+  const snapshot = { capturedAt: '2026-12-07T01:00:00Z', sales: [
+    sale('2025-01-04', 1), sale('2025-10-04', 1), sale('2025-11-12', 2), sale('2025-12-06', 8),
+    sale('2026-10-04', 3), sale('2026-11-12', 4), sale('2026-12-06', 1),
+  ] };
+  const report = buildQuarterlyReport(snapshot, '2026-12-06');
+  expect(report.yearAgo.current.total).toBe(8);
+  expect(report.yearAgo.previous.total).toBe(11);
+  expect(report.months.map(row => [row.units, row.prior, row.complete])).toEqual([[3, 1, true], [4, 2, true], [1, 8, false]]);
+  expect(report.sustained).toEqual([{ name: 'VESTIDOS', months: ['2026-10', '2026-11'], change: 4 }]);
+  expect(report.references).toBeNull();
+  expect(buildQuarterlyReport(snapshot, '2027-01-01', true).previous.current.from).toBe('2026-10-01');
 });
 
 test('mensual computa exposición por tienda y variante, con faltantes entre capturas', () => {

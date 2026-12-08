@@ -2,7 +2,7 @@ const { enqueueJob, processCommandQueue, isJobDuplicate } = require('../queue');
 const { sendTelegramMessage, sendTelegramNotice } = require('../api/telegram');
 const { markEffect } = require('../conversations');
 const { businessDate } = require('../reports/dates');
-const commercialOptions = ['0', '1', '3', '4'];
+const commercialOptions = ['0', '1', '3', '4', '5', '6'];
 
 /**
  * Command to generate financial reports.
@@ -37,9 +37,9 @@ module.exports = {
                 "[2] 📆 Semana pasada\n" +
                 "[3] 🗓️ Mes actual · reporte comercial\n" +
                 "[4] 📆 Mes pasado · reporte comercial\n" +
-                "[5] 📊 Trimestre actual\n" +
-                "[6] 📈 Trimestre pasado\n\n" +
-                "Agrega actualizar a 0, 1, 3 o 4 para renovar la captura compartida.",
+                "[5] 📊 Trimestre actual · reporte comercial\n" +
+                "[6] 📈 Trimestre pasado · reporte comercial\n\n" +
+                "Agrega actualizar a una opción comercial para renovar la captura compartida.",
                 botToken
             );
             return;
@@ -80,7 +80,7 @@ module.exports = {
 
             processCommandQueue();
         } else {
-            await sendTelegramMessage(chatId, "⚠️ Responde con un número entre 0 y 6. Puedes agregar actualizar a 0, 1, 3 o 4.", storedBotToken);
+            await sendTelegramMessage(chatId, "⚠️ Responde con un número entre 0 y 6. Puedes agregar actualizar a una opción comercial.", storedBotToken);
         }
     }
 };

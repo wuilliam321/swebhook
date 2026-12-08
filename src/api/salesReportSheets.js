@@ -14,10 +14,30 @@ const columns = [
   ["'Inventario en Tienda'!U2:U", ['Tienda']],
   ["'Inventario en Tienda'!Z2:Z", ['Quitado']],
   ["'Inventario en Tienda'!AG2:AG", ['Ubic. Dep.']],
+  ['Compras!A2:A', ['CODIGO']],
+  ['Compras!M2:N', ['Proveedor', 'Codigo Proveedor']],
 ];
 
 const text = value => String(value ?? '').trim();
 const isSheetError = value => /^#(?:N\/A|REF!|VALUE!|ERROR!|DIV\/0!|NUM!|NAME\?|NULL!)/.test(value);
+
+function purchaseReferences(codes, values) {
+  const byCode = new Map();
+  for (let i = 1; i < codes.length; i++) {
+    const code = text(codes[i]?.[0]);
+    const [supplier, reference] = (values[i] || []).map(text);
+    if (![code, supplier, reference].every(value => value && !isSheetError(value))) continue;
+    if (!byCode.has(code)) byCode.set(code, new Map());
+    byCode.get(code).set(JSON.stringify([supplier, reference]), { code, supplier, reference });
+  }
+  const references = [];
+  const ambiguousCodes = [];
+  for (const [code, matches] of byCode) {
+    if (matches.size === 1) references.push(matches.values().next().value);
+    else ambiguousCodes.push(code);
+  }
+  return { references, ambiguousCodes };
+}
 
 function pairSameDayApartados(sales) {
   const matches = new Map();
@@ -40,9 +60,10 @@ function pairSameDayApartados(sales) {
 
 function prepareSnapshot(valueRanges, capturedAt) {
   if (valueRanges?.length !== columns.length) throw new Error('Google Sheets devolvió columnas incompletas');
-  const [codes, events, groups, categories, stockCodes, types, balances, flags, stores, removed, locations] =
+  const [codes, events, groups, categories, stockCodes, types, balances, flags, stores, removed, locations, purchaseCodes, purchaseValues] =
     valueRanges.map(({ values }, index) => {
       if (JSON.stringify(values?.[0]) !== JSON.stringify(columns[index][1])) {
+        if (columns[index][0].startsWith('Compras!')) return null;
         throw new Error(`Encabezado inesperado en ${columns[index][0]}`);
       }
       return values;
@@ -76,6 +97,7 @@ function prepareSnapshot(valueRanges, capturedAt) {
   });
   const { pairs, ambiguousPairs } = pairSameDayApartados(sales);
   return { capturedAt, invalidSales, ambiguousPairs, inventory,
+    purchases: purchaseCodes && purchaseValues ? purchaseReferences(purchaseCodes, purchaseValues) : null,
     sales: sales.map(({ row, code, qty, date, op, store, group, category, parent }) => ({
       row, code, qty, date, op, store, group, category, parent, pairedWithdrawalRow: pairs.get(row) ?? null,
     })) };

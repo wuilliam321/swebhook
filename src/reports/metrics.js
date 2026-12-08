@@ -45,6 +45,13 @@ function compare({ summary: current }, { summary: previous }, equalDays = true) 
     percentage: comparable && previous.total ? (current.total - previous.total) * 100 / previous.total : null };
 }
 
+function compareRecorded(current, previous, equalDays) {
+  const comparison = compare(current, previous, equalDays);
+  if (current.source.length && previous.source.length) return comparison;
+  return { current: { ...comparison.current, total: unitsRecorded(current) },
+    previous: { ...comparison.previous, total: unitsRecorded(previous) }, comparable: false, percentage: null };
+}
+
 function toDatePeriods(period, cut) {
   const weekStart = shiftDate(cut, -weekOffset(cut));
   const monthStart = `${cut.slice(0, 7)}-01`;
@@ -66,4 +73,4 @@ function rankVariants(movements, inventory) {
   });
 }
 
-module.exports = { stores, categoryName, sum, groupBy, rank, createPeriods, unitsRecorded, compare, toDatePeriods, rankVariants };
+module.exports = { stores, categoryName, sum, groupBy, rank, createPeriods, unitsRecorded, compare, compareRecorded, toDatePeriods, rankVariants };

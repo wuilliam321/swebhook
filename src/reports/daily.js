@@ -1,5 +1,5 @@
 const { businessDate, shiftDate } = require('./dates');
-const { stores, categoryName, rank, createPeriods, unitsRecorded, compare, toDatePeriods, rankVariants } = require('./metrics');
+const { stores, categoryName, rank, createPeriods, unitsRecorded, compareRecorded, toDatePeriods, rankVariants } = require('./metrics');
 const { number, dateTime, shortDate, renderRank, states, comparisonText } = require('./format');
 const { getReportSnapshot } = require('./snapshot');
 const { prioritize } = require('./prioritize');
@@ -13,13 +13,6 @@ function baseline(periods, store) {
     average: observed.length ? observed.reduce((total, row) => total + row.units, 0) / observed.length : null };
 }
 
-function contextComparison(current, previous, equalDays) {
-  const comparison = compare(current, previous, equalDays);
-  if (current.source.length && previous.source.length) return comparison;
-  return { current: { ...comparison.current, total: unitsRecorded(current) },
-    previous: { ...comparison.previous, total: unitsRecorded(previous) }, comparable: false, percentage: null };
-}
-
 function buildDailyReport(snapshot, cut) {
   const period = createPeriods(snapshot.sales);
   const today = period(cut);
@@ -29,8 +22,8 @@ function buildDailyReport(snapshot, cut) {
   const byStore = [...reportStores].map(store => ({ store, units: unitsRecorded(today, store), baseline: baseline(priorDays, store) }));
   return { cut, capturedAt: snapshot.capturedAt, today: today.summary, units: unitsRecorded(today),
     baseline: baseline(priorDays), byStore, categories: rank(today.movements, row => categoryName(row.parent)).slice(0, 3),
-    variants: rankVariants(today.movements, snapshot.inventory), week: contextComparison(week, previousWeek),
-    month: contextComparison(month, previousMonth, equalMonthDays) };
+    variants: rankVariants(today.movements, snapshot.inventory), week: compareRecorded(week, previousWeek),
+    month: compareRecorded(month, previousMonth, equalMonthDays) };
 }
 
 function dailyHighlights(report) {

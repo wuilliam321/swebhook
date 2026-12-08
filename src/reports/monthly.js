@@ -1,6 +1,6 @@
 const { isSheetError } = require('../api/salesReportSheets');
 const { businessDate, shiftDate } = require('./dates');
-const { stores, categoryName, groupBy, rank, sum, compare, createPeriods, unitsRecorded } = require('./metrics');
+const { stores, categoryName, groupBy, rank, sum, compareRecorded, createPeriods, unitsRecorded } = require('./metrics');
 const { number, dateTime, shortDate, renderRank, states, comparisonText } = require('./format');
 const { getReportSnapshot, getDisplayHistory } = require('./snapshot');
 const { prioritize } = require('./prioritize');
@@ -59,13 +59,7 @@ function buildMonthlyReport(snapshot, history, cut, closed = false) {
   const period = createPeriods(snapshot.sales);
   const current = period(dates.from, dates.to);
   const previous = period(dates.previousFrom, dates.previousTo);
-  const comparison = compare(current, previous, dates.comparable);
-  if (!current.source.length || !previous.source.length) {
-    comparison.current.total = unitsRecorded(current);
-    comparison.previous.total = unitsRecorded(previous);
-    comparison.percentage = null;
-    comparison.comparable = false;
-  }
+  const comparison = compareRecorded(current, previous, dates.comparable);
   const { movements } = current;
   const categories = shares(movements, previous.movements, row => categoryName(row.parent), comparison.comparable);
   const groups = shares(movements, previous.movements, groupName, comparison.comparable);

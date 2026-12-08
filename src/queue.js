@@ -10,12 +10,15 @@ const { buildOutfitSummary, normalizeBase64Image } = require('./outfit'); // Ass
 const { generateWeeklyReport } = require('./reports/weeklyDelivery');
 const { generateDailyReport } = require('./reports/daily');
 const { generateMonthlyReport } = require('./reports/monthly');
+const { generateQuarterlyReport } = require('./reports/quarterly');
 
 const commercialReports = new Map([
     ['0', { label: 'diario', type: 'daily', generate: generateDailyReport }],
     ['1', { label: 'semanal', type: 'weekly', generate: generateWeeklyReport }],
     ['3', { label: 'mensual', type: 'monthly', generate: generateMonthlyReport }],
     ['4', { label: 'mensual', type: 'monthly', generate: generateMonthlyReport, closed: true }],
+    ['5', { label: 'trimestral', type: 'quarterly', generate: generateQuarterlyReport }],
+    ['6', { label: 'trimestral', type: 'quarterly', generate: generateQuarterlyReport, closed: true }],
 ]);
 
 const commandQueue = [];
