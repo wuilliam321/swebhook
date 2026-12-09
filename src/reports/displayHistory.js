@@ -4,6 +4,10 @@ const { randomUUID } = require('node:crypto');
 const { businessDate } = require('./dates');
 const { stores, groupBy } = require('./metrics');
 
+const warehouseStores = new Map([
+  ['Deposito/Rodeo', 'Rodeo'], ['Deposito/History', 'History'], ['Mesanina/Rodeo', 'Rodeo'],
+]);
+
 function availableStock(inventory, byCode = groupBy(inventory, row => row.code)) {
   return inventory.filter(row => byCode.get(row.code).length === 1 && row.available > 0 &&
     row.sold === 'NO' && row.reserved === 'NO' && row.removed === 'NO');
@@ -11,6 +15,25 @@ function availableStock(inventory, byCode = groupBy(inventory, row => row.code))
 
 function onDisplay(row) {
   return stores.includes(row.sourceStore) && row.location.toLowerCase() === 'en-display';
+}
+
+function storeStock(row) {
+  return warehouseStores.get(row.sourceStore) ?? (stores.includes(row.sourceStore) ? row.sourceStore : null);
+}
+
+function stockAlerts(inventory, movements, byCode = groupBy(inventory, row => row.code)) {
+  const key = row => JSON.stringify([row.store, row.code]);
+  const demand = groupBy(movements, key);
+  const eligible = new Set(availableStock(inventory, byCode));
+  return inventory.flatMap(row => {
+    const store = storeStock(row);
+    if (!store || !row.location || row.removed !== 'NO' || byCode.get(row.code).length !== 1 ||
+        !(row.available === 0 || eligible.has(row))) return [];
+    const sales = demand.get(key({ store, code: row.code })) ?? [];
+    const units = sales.reduce((total, sale) => total + sale.qty, 0);
+    const latest = sales.reduce((date, sale) => sale.date > date ? sale.date : date, '');
+    return units > row.available ? [{ ...row, store, units, latest }] : [];
+  }).sort((a, b) => a.available / a.units - b.available / b.units || b.units - a.units || b.latest.localeCompare(a.latest)).slice(0, 3);
 }
 
 async function writeSnapshot(file, value) {
@@ -55,4 +78,4 @@ async function readDisplayDays(directory, from, to) {
   return Promise.all(selected.map(async name => JSON.parse(await fs.readFile(join(folder, name), 'utf8'))));
 }
 
-module.exports = { availableStock, onDisplay, writeSnapshot, recordDisplayDay, readDisplayDays };
+module.exports = { warehouseStores, availableStock, onDisplay, storeStock, stockAlerts, writeSnapshot, recordDisplayDay, readDisplayDays };

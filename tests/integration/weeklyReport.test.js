@@ -16,7 +16,8 @@ const { getCurrentJob } = require('../../src/queue');
 const { sessionFor } = require('../../src/conversations');
 const { businessDate } = require('../../src/reports/dates');
 const { buildDailyReport, renderDailyReport } = require('../../src/reports/daily');
-const { buildMonthlyReport, renderMonthlyReport } = require('../../src/reports/monthly');
+const { buildWeeklyReport, renderWeeklySummary } = require('../../src/reports/weekly');
+const { buildMonthlyReport, renderMonthlyReport, renderMonthlySummary } = require('../../src/reports/monthly');
 const { buildQuarterlyReport } = require('../../src/reports/quarterly');
 const { buildAnnualReport, renderAnnualReport } = require('../../src/reports/annual');
 const { recordDisplayDay, readDisplayDays } = require('../../src/reports/displayHistory');
@@ -28,7 +29,7 @@ const sale = (day, item, qty, operation, doc = '', store = 'Rodeo') => ({ day, i
 const sales = [
   sale('2026-10-08', 'X', 1, 'Venta Directa'),
   sale('2026-11-06', 'X', 2, 'Venta Directa'),
-  sale('2026-11-25', 'X', 3, 'Venta Directa'),
+  sale('2026-11-29', 'X', 3, 'Venta Directa'),
   sale('2026-12-06', 'A', 1, 'Apartado', 'doc-interno'),
   sale('2026-12-06', 'A', 0, 'Retiro Apartado', 'doc-interno'),
   sale('2026-12-06', 'B', 1, 'Apartado'),
@@ -85,15 +86,16 @@ async function tap(label, prompt = reportPrompt()) {
     message: { message_id: prompt.messageId, chat: { id: 10, type: 'private' } }, data } });
 }
 
-async function requestReport(option) {
+async function requestReport(option, previousCut = false) {
   await send('/report');
   const [period, mode] = option.split(' ');
-  const labels = ['Hoy', 'Semana actual', 'Semana pasada', 'Mes actual', 'Mes pasado',
+  const labels = ['Diario', 'Semana actual', 'Semana pasada', 'Mes actual', 'Mes pasado',
     'Trimestre actual', 'Trimestre pasado', 'Año actual', 'Año pasado'];
   if (mode) {
     await tap(mode === 'detalle' ? 'Ver detalle' : 'Actualizar captura');
     expect(reportPrompt().values).not.toContain('Semana pasada');
   }
+  if (previousCut) await tap('Usar cierre de ayer');
   await tap(labels[Number(period)]);
   for (let attempt = 0; getCurrentJob() && attempt < 100; attempt++) {
     await new Promise(resolve => setTimeout(resolve, 5));
@@ -108,7 +110,7 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
   expect(businessDate()).toBe('2026-12-06');
   const directory = await fs.mkdtemp(join(tmpdir(), 'weekly-report-test-'));
   process.env.REPORT_CACHE_DIR = directory;
-  let modelReply = '["revisar-1","exhibir-1"]';
+  let modelReply = '["exhibir-1"]';
   const prompts = [];
   axios.get.mockImplementation(async (url) => {
     if (!url.endsWith('/values:batchGet')) throw new Error('unexpected get');
@@ -140,7 +142,8 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(first).toContain('Últimos 30 días: 5 frente a 3');
     expect(first).toContain('Sin categoría válida (1)');
     expect(first).toContain('History: sin registros');
-    expect(first.indexOf('Revisar display')).toBeLessThan(first.indexOf('Revisar exhibición'));
+    expect(first).toContain('Reponer en piso');
+    expect(first).not.toContain('Revisar display en History');
     expect(first).toContain('Deposito/Rodeo, rod-25');
     expect(first).not.toContain('Mesanina/Rodeo, rod-39');
     expect(first).not.toContain('Evaluar una prueba de publicidad');
@@ -151,17 +154,20 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(prompts[0]).not.toContain('doc-interno');
     const weeklySummary = await requestReport('1');
     expect(weeklySummary).toContain('Prendas esta semana: 2 vs 3 (-1)');
+    expect(weeklySummary).toContain('Baja VESTIDOS: 1 vs 3 (-2)');
     expect(weeklySummary).toContain('Mes al día: 2 vs 2');
     expect(weeklySummary).toContain('Últimos 30 días: 5 vs 3 (+2)');
-    expect(weeklySummary).toContain('📌 Revisar display');
-    expect(weeklySummary).not.toContain('Revisar exhibición');
+    expect(weeklySummary).toContain('📌 Reponer en piso');
+    expect(weeklySummary).not.toContain('Revisar display en History');
     expect(weeklySummary).not.toContain('30/11/2026');
     expect(weeklySummary).toContain('abre /report y toca Ver detalle');
     expect(weeklySummary.length).toBeLessThan(first.length);
 
     modelReply = '["inventado"]';
     const fallback = await requestReport('1 detalle');
-    expect(fallback).toContain('Evaluar una prueba de publicidad');
+    expect(fallback).toContain('Reponer en piso');
+    expect(fallback).not.toContain('Evaluar una prueba de publicidad');
+    expect(prompts).toHaveLength(1);
     expect(fallback).not.toContain('inventado');
     expect(axios.get).toHaveBeenCalledTimes(1);
 
@@ -170,13 +176,14 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(daily).toContain('Reporte diario · corte 2026-12-06');
     expect(daily).toContain('Hoy: 2 prendas registradas');
     expect(daily).toContain('Directas: 1 · Apartadas: 1 · Devoluciones aparte: 1');
-    expect(daily).toContain('Día de semana equivalente: sin registros en las cuatro fechas');
+    expect(daily).toContain('Día de semana equivalente: 3 de promedio (1/4 fechas con registros)');
     expect(daily).toContain('Semana al día: 2 frente a 3');
     expect(daily).toContain('Mes al día: 2 frente a 2');
-    expect(daily).toContain('VESTIDOS lideró el movimiento registrado de hoy');
+    expect(daily).toContain('VESTIDOS lideró el movimiento registrado del corte');
     const dailySummary = await requestReport('0');
     expect(dailySummary).toContain('Hoy: 2 prendas registradas');
     expect(dailySummary).toContain('History: sin registros');
+    expect(dailySummary).toContain('Qué se movió: VESTIDOS (1)');
     expect(dailySummary).not.toContain('Prendas: A VESTIDO');
     expect(dailySummary).toContain('abre /report y toca Ver detalle');
     expect(axios.get).toHaveBeenCalledTimes(1);
@@ -192,7 +199,7 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     await recordDisplayDay(directory, { capturedAt: '2026-12-03T23:50:00Z', inventory: [{ ...observed, available: 2 }] }, true);
     expect((await readDisplayDays(directory, '2026-12-03', '2026-12-03'))[0].items[0].available).toBe(2);
 
-    modelReply = '["display"]';
+    modelReply = '["revisar-caida"]';
     const currentMonth = await requestReport('3 detalle');
     expect(currentMonth).toContain('Reporte mensual · mes al día');
     expect(currentMonth).toContain('Mes al día: 2 frente a 2');
@@ -200,11 +207,12 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(currentMonth).toContain('VESTIDOS: 1 vs 2 · 50% del movimiento · -50 pp');
     expect(currentMonth).toContain('Tallas: M (2)');
     expect(currentMonth).toContain('Display con stock · 2/6 días con captura');
-    expect(currentMonth).toContain('History · S BODY M: 2 días observados');
-    expect(currentMonth).toContain('Revisar en History el código S');
+    expect(currentMonth).not.toContain('History · S BODY M: 2 días observados');
+    expect(currentMonth).toContain('Revisar stock por talla y exhibición de VESTIDOS');
     const monthlySummary = await requestReport('3');
     expect(monthlySummary).toContain('Prendas: 2 vs 2');
-    expect(monthlySummary).toContain('📌 Revisar en History el código S');
+    expect(monthlySummary).toContain('Baja VESTIDOS: 1 vs 2 (-1) · -50 pp');
+    expect(monthlySummary).toContain('📌 Revisar stock por talla y exhibición de VESTIDOS');
     expect(monthlySummary).not.toContain('Tallas:');
     expect(monthlySummary).toContain('abre /report y toca Ver detalle');
     const previousMonth = await requestReport('4 detalle');
@@ -255,6 +263,16 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(axios.get).toHaveBeenCalledTimes(2);
     expect(await requestReport('7 actualizar')).toContain('Reporte anual · 2026 al día');
     expect(axios.get).toHaveBeenCalledTimes(3);
+
+    jest.setSystemTime(new Date('2026-12-07T04:05:00Z'));
+    const afterMidnight = await requestReport('0', true);
+    expect(afterMidnight).toContain('Reporte diario · 2026-12-06');
+    expect(afterMidnight).toContain('Día del corte: 2 prendas registradas');
+    expect(afterMidnight).toContain('Sin registros de History. Confirmar carga o cierre de tienda');
+    expect(afterMidnight).toContain('Captura 7/12/26');
+    expect(axios.get).toHaveBeenCalledTimes(4);
+    expect(await requestReport('0 detalle')).toContain('Reporte diario · corte 2026-12-07');
+    expect(axios.get).toHaveBeenCalledTimes(4);
   } finally {
     jest.useRealTimers();
     delete process.env.REPORT_CACHE_DIR;
@@ -312,18 +330,135 @@ test('trimestral exige dos meses completos para una señal interanual sostenida'
   expect(buildQuarterlyReport(snapshot, '2027-01-01', true).previous.current.from).toBe('2026-10-01');
 });
 
+test('trimestral conserva una baja sostenida aunque haya tres alzas mayores', () => {
+  const sale = (date, parent, qty) => ({ date, qty, parent, op: 'Venta Directa', store: 'Rodeo' });
+  const sales = [sale('2025-01-01', 'A', 1)];
+  for (const month of ['10', '11']) {
+    for (const [name, before, after] of [['A', 2, 20], ['B', 2, 19], ['C', 2, 18], ['D', 4, 2]]) {
+      sales.push(sale(`2025-${month}-01`, name, before), sale(`2026-${month}-01`, name, after));
+    }
+  }
+  const { sustained } = buildQuarterlyReport({ sales }, '2026-12-06');
+  expect(sustained).toContainEqual({ name: 'D', change: -4, months: ['2026-10', '2026-11'] });
+});
+
+test('semanal separa stock bajo y reposición exacta de un cierre sin registros', () => {
+  const item = { code: 'A', group: 'G', size: 'M', type: 'TOP', color: 'NEGRO', available: 1,
+    sourceStore: 'Deposito/Rodeo', location: 'A1', sold: 'NO', reserved: 'NO', removed: 'NO' };
+  const snapshot = { capturedAt: '2026-12-09T00:00:00Z',
+    inventory: [item, { ...item, code: 'L', size: 'L' }, { ...item, code: 'Z', sourceStore: 'History', location: 'en-display' }],
+    sales: [
+      { date: '2026-10-01', op: 'Venta Directa', qty: 1, store: 'Rodeo', code: 'OLD', group: 'OLD', parent: 'VESTIDOS' },
+      { date: '2026-12-08', op: 'Venta Directa', qty: 2, store: 'Rodeo', code: 'A', group: 'G', parent: 'VESTIDOS' },
+    ] };
+  const report = buildWeeklyReport(snapshot, '2026-12-08');
+  expect(report.week.previous.total).toBeNull();
+  expect(report.week.comparable).toBe(false);
+  expect(report.actions.slow).toEqual([]);
+  expect(report.actions.lowStock.map(row => row.code)).toEqual(['A']);
+  const summary = renderWeeklySummary(report, report.actions.fallback);
+  expect(summary).toContain('Reponer en piso en Rodeo: A talla M');
+  expect(summary).toContain('saldo 1 en A1 · 2 movimientos del SKU en 30 días');
+  expect(summary).not.toContain('talla L');
+});
+
+test('mensual conserva totales sin declarar tendencia con tiendas distintas', () => {
+  const movement = (date, qty, store) => ({ date, qty, store, parent: 'VESTIDOS', group: 'G', code: 'V', op: 'Venta Directa' });
+  const snapshot = { inventory: [], capturedAt: '2026-12-09T13:00:00Z', sales: [
+    movement('2026-10-01', 1, 'History'), movement('2026-11-02', 7, 'History'), movement('2026-12-02', 15, 'Rodeo'),
+  ] };
+  const report = buildMonthlyReport(snapshot, [], '2026-12-09');
+  expect(report.comparison.comparable).toBe(false);
+  expect(report.categoryChanges.gain).toBeUndefined();
+  expect(renderMonthlySummary(report, [])).toContain('Prendas: 15 vs 7 · base parcial');
+});
+
+test('mensual conserva totales y suspende tendencias con días desiguales de la misma tienda', () => {
+  const movement = (date, qty, store) => ({ date, qty, store, parent: 'VESTIDOS', group: 'G', code: 'V', op: 'Venta Directa' });
+  const report = buildMonthlyReport({ inventory: [], capturedAt: '2026-12-09T13:00:00Z', sales: [
+    movement('2026-10-01', 1, 'Rodeo'), movement('2026-11-02', 7, 'Rodeo'), movement('2026-11-02', 1, 'History'),
+    movement('2026-12-02', 15, 'Rodeo'), movement('2026-12-03', 1, 'Rodeo'), movement('2026-12-03', 2, 'History'),
+  ] }, [], '2026-12-09');
+  expect(report.comparison.comparable).toBe(false);
+  expect(report.comparison.percentage).toBeNull();
+  expect(report.campaign).toBeNull();
+  expect(renderMonthlySummary(report, [])).toContain('Prendas: 18 vs 8 · base parcial');
+  expect(renderMonthlySummary(report, [])).not.toContain('Sube VESTIDOS');
+});
+
+test('anual no destaca picos entre meses registrados por tiendas distintas', () => {
+  const sales = ['01', '02', '03', '04'].flatMap((month, index) => [
+    { date: `2025-${month}-01`, qty: index + 1, op: 'Venta Directa', store: 'History' },
+    { date: `2026-${month}-01`, qty: index + 2, op: 'Venta Directa', store: 'Rodeo' },
+  ]);
+  const report = buildAnnualReport({ sales }, '2026-04-30');
+  expect(report.comparison.comparable).toBe(false);
+  expect(report.peaks).toEqual([]);
+});
+
+test('semanal excluye retirados y avisa cuando faltan tipos para evaluar rotación', () => {
+  const item = { store: 'Rodeo', sourceStore: 'Rodeo', code: 'A', type: 'TOP', available: 2, location: 'en-display',
+    sold: 'NO', reserved: 'NO', removed: 'NO' };
+  const sales = ['YA-RETIRADO', 'SIN-CATALOGO'].map(code => ({ code, date: '2026-12-08', qty: 5, store: 'Rodeo', op: 'Venta Directa' }));
+  const inventory = [item, { ...item, code: 'YA-RETIRADO', removed: 'SI', available: 0 }];
+  const report = buildWeeklyReport({ sales, inventory, capturedAt: '2026-12-08T22:00:00Z' }, '2026-12-08');
+  expect(report.actions.lowStock).toEqual([]);
+  expect(report.actions.slow).toEqual([]);
+  expect(renderWeeklySummary(report, [])).toContain('Display: datos insuficientes para evaluar rotación en Rodeo.');
+});
+
+test('semanal separa días de la semana distintos y abonos de evidencia de rotación', () => {
+  const item = { sourceStore: 'History', code: 'H', type: 'TOP', available: 2, location: 'en-display',
+    sold: 'NO', reserved: 'NO', removed: 'NO' };
+  const snapshot = { inventory: [item], capturedAt: '2026-12-06T22:00:00Z', sales: [
+    { date: '2026-10-01', store: 'Rodeo', op: 'Abono', qty: 0 },
+    { date: '2026-11-23', store: 'History', op: 'Abono', qty: 0 },
+    { date: '2026-11-23', store: 'Rodeo', op: 'Venta Directa', qty: 4 },
+    { date: '2026-12-06', store: 'History', op: 'Abono', qty: 0 },
+    { date: '2026-12-06', store: 'Rodeo', op: 'Venta Directa', qty: 15 },
+  ] };
+  const report = buildWeeklyReport(snapshot, '2026-12-06');
+  expect(report.week.current.coverage).toEqual(report.week.previous.coverage);
+  expect(report.week.comparable).toBe(false);
+  expect(report.week.percentage).toBeNull();
+  expect(report.actions.slow).toEqual([]);
+  expect(report.actions.displayGaps).toEqual(['History']);
+  expect(renderWeeklySummary(report, [])).toContain('Prendas esta semana: 15 vs 4 · base parcial');
+});
+
 test('mensual computa exposición por tienda y variante, con faltantes entre capturas', () => {
   const snapshot = { capturedAt: '2026-03-31T22:30:00Z', inventory: [], sales: [
     { date: '2026-02-01', op: 'Venta Directa', qty: 1, store: 'Rodeo', code: 'A', group: '100', parent: 'VESTIDOS' },
     { date: '2026-03-31', op: 'Venta Directa', qty: 1, store: 'Rodeo', code: 'A', group: '100', parent: 'VESTIDOS' },
+    { date: '2026-03-31', op: 'Abono', qty: 0, store: 'History', code: 'B' },
   ] };
   const items = [{ code: 'A', store: 'History', available: 1 }, { code: 'A', store: 'Rodeo', available: 1 }];
   const history = [{ date: '2026-03-01', items }, { date: '2026-03-25', items }];
   const report = buildMonthlyReport(snapshot, history, '2026-03-31');
   expect(report.comparison.previous.to).toBe('2026-02-28');
   expect(report.comparison.percentage).toBeNull();
-  expect(report.display.candidates).toEqual([{ ...items[0], daysObserved: 2 }]);
+  expect(report.display.candidates).toEqual([{ ...items[0], daysObserved: 2, currentlyOnDisplay: null }]);
   expect(renderMonthlyReport(report, [])).toContain('2/31 días con captura');
+});
+
+test('mensual muestra ganadores, categorías que caen a cero, ritmo reciente y stock comprobable', () => {
+  const sale = (date, parent, qty, group) => ({ date, qty, parent, group, code: group, store: 'Rodeo', op: 'Venta Directa' });
+  const item = { code: 'V1', group: 'V', size: 'M', available: 3, sourceStore: 'Deposito/Rodeo', location: 'A1',
+    sold: 'NO', reserved: 'NO', removed: 'NO' };
+  const snapshot = { capturedAt: '2026-12-09T04:05:00Z', inventory: [item, { ...item, code: 'V2', size: 'L' }, { ...item, code: 'V', available: 0, sold: 'SI' }], sales: [
+    sale('2026-11-01', 'VESTIDOS', 5, 'V'), sale('2026-11-09', 'VESTIDOS', 11, 'V'),
+    sale('2026-11-09', 'ROPA INTIMA', 4, 'I'), sale('2026-11-09', 'CALZADO', 23, 'C'),
+    sale('2026-12-01', 'VESTIDOS', 7, 'V'), sale('2026-12-09', 'VESTIDOS', 20, 'V'), sale('2026-12-09', 'CALZADO', 27, 'C'),
+  ] };
+  const report = buildMonthlyReport(snapshot, [], '2026-12-09');
+  expect(report.campaign).toEqual({ group: 'V', store: 'Rodeo', units: 27, available: 3, sizes: ['M'], floor: 0, depot: 3 });
+  const text = renderMonthlySummary(report, []);
+  expect(text).toContain('Prendas: 54 vs 43 (+11)');
+  expect(text).toContain('01/12–09/12 vs 01/11–09/11');
+  expect(text).toContain('Sube VESTIDOS: 27 vs 16 (+11) · +12,8 pp');
+  expect(text).toContain('Baja ROPA INTIMA: 0 vs 4 (-4)');
+  expect(text).toContain('Últimos 7 días de cada período: 47 vs 38 (+9)');
+  expect((text.match(/VESTIDOS/g) || [])).toHaveLength(1);
 });
 
 test('diario conserva el cero registrado y excluye las fechas sin filas del promedio', () => {
@@ -340,5 +475,5 @@ test('diario conserva el cero registrado y excluye las fechas sin filas del prom
   const text = renderDailyReport(report, []);
   expect(text).toContain('3 de promedio (2/4 fechas con registros)');
   expect(text).toContain('29/11/2026: 0 · 22/11/2026: sin registros');
-  expect(renderDailyReport(buildDailyReport(snapshot, '2026-12-07'), [])).toContain('Hoy: sin registros de operación');
+  expect(renderDailyReport(buildDailyReport(snapshot, '2026-12-07'), [])).toContain('Día del corte: sin registros de operación');
 });

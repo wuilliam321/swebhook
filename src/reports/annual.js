@@ -1,6 +1,6 @@
 const { businessDate, shiftDate } = require('./dates');
-const { stores, categoryName, rank, sum, createPeriods, unitsRecorded, compareRecorded } = require('./metrics');
-const { number, dateTime, shortDate, states, comparisonText, compactComparison, reportSummary } = require('./format');
+const { stores, categoryName, rank, sum, volumeChanges, createPeriods, unitsRecorded, compareRecorded } = require('./metrics');
+const { number, dateTime, shortDate, states, comparisonText, compactComparison, changeLines, reportSummary } = require('./format');
 const { getReportSnapshot } = require('./snapshot');
 const { prioritize } = require('./prioritize');
 
@@ -52,7 +52,8 @@ function yearlyMonths(period, current, previous) {
     const complete = active.summary.from === start && active.summary.to === end && !active.summary.startsBeforeRecords;
     const priorComplete = earlier && earlier.summary.from === sameMonth && earlier.summary.to === endOfMonth(sameMonth) && !earlier.summary.startsBeforeRecords;
     months.push({ month: monthNames[Number(start.slice(5, 7)) - 1], units: unitsRecorded(active),
-      prior: earlier ? unitsRecorded(earlier) : null, complete, comparableComplete: complete && Boolean(priorComplete) });
+      prior: earlier ? unitsRecorded(earlier) : null, complete,
+      comparableComplete: complete && priorComplete && compareRecorded(active, earlier).comparable });
   }
   return months;
 }
@@ -101,7 +102,8 @@ function buildAnnualReport(snapshot, cut, closed = false) {
       previous.movements.filter(row => row.store === store), comparison.comparable && prior !== null);
     return { store, units, prior, leading: mix.find(row => row.units > 0) ?? null };
   });
-  return { closed, year, capturedAt: snapshot.capturedAt, aligned, comparison, byStore, months, peaks: recurringPeaks(months),
+  return { closed, year, capturedAt: snapshot.capturedAt, aligned, comparison, byStore, months,
+    peaks: recurringPeaks(months),
     selected: { ...selected.summary, total: unitsRecorded(selected) },
     categories: categoryMix(current.movements, previous.movements, comparison.comparable) };
 }
@@ -128,7 +130,7 @@ function renderAnnualReport(report, highlights) {
     `Evolución por mes${hasPrior ? ' · actual vs año anterior' : ''}`,
     ...months.map(row => `• ${row.month}${row.complete ? '' : ' (parcial)'}: ${row.units ?? 'sin registros'}` +
       (hasPrior ? ` vs ${row.prior ?? 'sin registros'}` : '')), '',
-    ...(peaks.length ? ['Picos que coinciden en ambos años', ...peaks.map(row => `• ${row.month}: ${row.units} vs ${row.prior}`), ''] : []),
+    ...(peaks.length ? ['Picos en meses con cobertura comparable', ...peaks.map(row => `• ${row.month}: ${row.units} vs ${row.prior}`), ''] : []),
     `🏬 Por tienda${hasPrior ? ' · actual vs año anterior' : ''}`,
     ...byStore.map(row => `• ${row.store}: ${row.units ?? 'sin registros'}` + (hasPrior ? ` vs ${row.prior ?? 'sin registros'}` : '') +
       (row.leading ? ` · ${categoryText(row.leading)}` : '')), '',
@@ -139,31 +141,36 @@ function renderAnnualReport(report, highlights) {
 }
 
 function renderAnnualSummary(report, highlights) {
-  const { year, closed, selected, aligned, comparison, months, byStore, capturedAt } = report;
+  const { year, closed, selected, aligned, comparison, months, byStore, categories, peaks, capturedAt } = report;
   const hasPrior = comparison.previous.total !== null;
   const bestComplete = Math.max(0, ...months.filter(row => row.complete).map(row => row.units ?? 0));
   const leadingMonths = months.filter(row => row.complete && row.units === bestComplete && bestComplete > 0);
+  const mix = volumeChanges(categories);
+  const leader = categories.find(row => row.units && row.name !== 'Sin categoría válida');
   return reportSummary({ title: `📅 Reporte anual · ${year} ${closed ? 'cerrado' : 'al día'}`, capturedAt,
     headline: [selected.total === null ? 'Sin registros en el período.' : `${number.format(selected.total)} prendas registradas`,
       hasPrior ? compactComparison(aligned ? 'Tramo común' : 'Frente al año pasado', comparison) : `Sin datos de ${year - 1} para comparar.`,
       selected.startsBeforeRecords ? 'Cobertura parcial al inicio del año.' : ''], highlight: highlights[0]?.text,
     context: [byStore.map(row => comparison.comparable && row.units !== null && row.prior !== null
       ? `${row.store}: ${signed.format(row.units - row.prior)}` : `${row.store}: ${row.units === null ? 'sin registros' : number.format(row.units)}`).join(' · '),
-      leadingMonths.length ? `Mayor movimiento entre los meses completos: ${leadingMonths.map(row => row.month).join(', ')} (${bestComplete}).` : ''],
+      ...changeLines(mix),
+      leader && !mix.gain ? `Lidera ${leader.name} (${leader.units}).` : '',
+      peaks.length ? `Picos en meses comparables: ${peaks.map(row => row.month).join(', ')}.`
+        : leadingMonths.length ? `Mayor movimiento entre los meses completos: ${leadingMonths.map(row => row.month).join(', ')} (${bestComplete}).` : ''],
   });
 }
 
 async function generateAnnualReport({ refresh = false, cut = businessDate(), closed = false, detail = false } = {}) {
-  const report = buildAnnualReport(await getReportSnapshot(cut, refresh), cut, closed);
+  const report = buildAnnualReport(await getReportSnapshot(undefined, refresh), cut, closed);
   const { comparison, byStore, peaks, categories } = report;
   const changes = categories.filter(row => row.prior !== null && row.units !== row.prior && row.name !== 'Sin categoría válida')
     .sort((a, b) => Math.abs(b.units - b.prior) - Math.abs(a.units - a.prior));
   const choices = changes.slice(0, 3).map((row, index) => ({ id: `categoria-${index + 1}`,
-    type: row.units > row.prior ? 'sube' : 'baja', text: `${row.name}: ${signed.format(row.units - row.prior)} prendas en el tramo comparable.` }));
+    type: row.units > row.prior ? 'sube' : 'baja', text: `Revisar ${row.units > row.prior ? 'disponibilidad' : 'surtido por tienda'} de ${row.name}: ${signed.format(row.units - row.prior)} prendas en el tramo comparable.` }));
   if (peaks.length) choices.push({ id: 'picos', type: 'temporada',
-    text: `${peaks.map(row => row.month).join(', ')}: meses comparables con mayor movimiento en ambos años.` });
+    text: `Revisar inventario y surtido antes de ${peaks.map(row => row.month).join(' y ')}, meses de alto movimiento en ambos años.` });
   const fallback = [...new Set(choices.map(row => row.type))].slice(0, 2).map(type => choices.find(row => row.type === type));
-  const highlights = await prioritize({ period: 'annual', instruction, context: { comparison, byStore, peaks },
+  const highlights = await prioritize({ period: 'annual', instruction, capturedAt: report.capturedAt, context: { comparison, byStore, peaks },
     choices, fallback, limit: 2 });
   return detail ? renderAnnualReport(report, highlights) : renderAnnualSummary(report, highlights);
 }

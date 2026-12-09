@@ -16,6 +16,20 @@ Validar localmente con datos sintéticos, la captura del dry run si todavía est
 
 La revisión de legibilidad deja un resumen predeterminado en los cinco reportes, con las cifras principales y una señal o acción destacada cuando hay evidencia. Para ver fechas, rankings y acciones completas, abrir `/report` y tocar **Ver detalle** y elegir el período. Ambas vistas usan la captura del día y conservan las reglas de cálculo. Validar el formato final en Telegram.
 
+## Revisión de decisiones y aceptación
+
+| Reporte | Pregunta original | Evidencia para decidir |
+| --- | --- | --- |
+| Diario | ¿Qué prenda y categoría se mueven y qué requiere atención hoy? | Movimiento del día elegido, promedio de los cuatro días equivalentes, contexto semanal y mensual, categorías en el resumen y SKU en el detalle. Mostrar las tiendas sin registros aunque la IA elija otra señal. |
+| Semanal | ¿Qué se está acabando, qué saco de depósito y qué display reviso? | Semana, mes y 30 días. Ganador y perdedor con base comparable. Avisar si el saldo del SKU por tienda queda por debajo de sus movimientos de 30 días. Mostrar saldo, talla y ubicación. Distinguir reposición del mismo SKU de prueba con otra variante. Ante ausencia de registros de tienda, dejar pendiente la revisión de rotación. |
+| Mensual | ¿Qué gana o pierde peso y dónde pongo énfasis o pruebo publicidad? | Volumen, participación, ganancia y caída de categorías y grupos, ritmo de la última semana del corte y reparto por tienda. Para pauta, cruzar tallas con demanda y saldo conocido, separar display y depósito y confirmar margen. Citar fechas observadas en display y comprobar si la prenda sigue expuesta. |
+| Trimestral | ¿Qué tendencia se repite y qué proveedor o referencia merece revisión? | Mostrar la mayor subida y la mayor caída repetidas en meses comparables, además de tiendas, evolución mensual y cobertura de referencias de Compras. |
+| Anual | ¿Qué cambio de tienda, categoría o temporada justifica revisar el surtido? | Mostrar alzas y bajas por categoría, aporte por tienda, tramos comunes y picos observados. Mantener los rangos sin registros explícitos. |
+
+El teclado muestra la fecha de Caracas elegida. **Usar cierre de ayer** permite consultar el día anterior después de medianoche. La hora de captura y el corte de ventas son independientes. En detalle se muestran los días con registros por tienda. Si difieren las tiendas o el número de días registrados por tienda, se conservan los totales y se marca base parcial. La comparación semanal también exige los mismos días de la semana por tienda. Los registros no certifican cierres ni calendarios de apertura.
+
+Para evaluar rotación por tipo, la tienda debe tener movimiento de prendas y cada SKU movido debe tener un tipo identificable. Mostrar cuántos días tienen registros en la ventana de 30 días. Las alertas de saldo excluyen SKU retirados. El stock bajo pide verificación y el ajuste de compra requiere plazo, costo y presupuesto. Para aumentar pauta se necesitan margen y resultados de campaña. La selección de recomendaciones se guarda por captura y evidencia en el volumen del reporte para conservarla entre resumen y detalle, incluso tras reiniciar.
+
 ## Reglas de negocio y fuentes
 
 - El dueño solicita `/report` manualmente, después del cierre. El día se incluye completo. Fecha comercial en `America/Caracas`. Una tienda sin filas queda como «sin registros» hasta que exista confirmación de cierre. Marcar la fecha de la captura de inventario.

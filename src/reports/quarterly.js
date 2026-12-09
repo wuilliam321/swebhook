@@ -61,7 +61,9 @@ function lastingChanges(months) {
     if (!relevant) return [];
     return [{ name, months: relevant.map(row => row.month), change: relevant.reduce((total, row) => total + row.change, 0) }];
   });
-  return changes.sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, 3);
+  const ranked = changes.sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
+  const leaders = [ranked.find(row => row.change > 0), ranked.find(row => row.change < 0)].filter(Boolean);
+  return [...new Set([...leaders, ...ranked])].slice(0, 3);
 }
 
 function measureReferences(purchases, current, previous, priorYear, comparable) {
@@ -144,28 +146,34 @@ function renderQuarterlyReport(report, highlights) {
 }
 
 function renderQuarterlySummary(report, highlights) {
-  const { closed, capturedAt, previous, yearAgo, categories, references } = report;
+  const { closed, capturedAt, previous, yearAgo, categories, references, sustained, byStore } = report;
   const leader = categories.find(row => row.name !== 'Sin categoría válida');
+  const gain = sustained.find(row => row.change > 0);
+  const loss = sustained.find(row => row.change < 0);
+  const recurring = row => `${row.name}: ${signed.format(row.change)} prendas en ${row.months.length} meses comparables.`;
   return reportSummary({ title: `📈 Reporte trimestral · ${closed ? 'cerrado' : 'al día'}`, capturedAt,
     headline: [`${shortDate(previous.current.from)}–${shortDate(previous.current.to)}`,
       compactComparison('Prendas vs trimestre anterior', previous), compactComparison('Prendas vs año pasado', yearAgo)],
     highlight: highlights[0]?.text,
-    context: [leader ? `Lidera ${leader.name} (${leader.units}).` : '',
+    context: [gain ? `Sube ${recurring(gain)}` : leader ? `Lidera ${leader.name} (${leader.units}).` : '',
+      loss ? `Baja ${recurring(loss)}` : '',
+      yearAgo.comparable ? `Por tienda vs año pasado: ${byStore.map(row => `${row.store} ${row.units ?? 'sin registros'} vs ${row.lastYear ?? 'sin registros'}`).join(' · ')}.` : '',
       references ? `Proveedor identificado en ${references.matched}/${references.total} prendas.` : 'Compras sin cobertura en la captura.'],
   });
 }
 
 async function generateQuarterlyReport({ refresh = false, cut = businessDate(), closed = false, detail = false } = {}) {
-  const report = buildQuarterlyReport(await getReportSnapshot(cut, refresh), cut, closed);
+  const report = buildQuarterlyReport(await getReportSnapshot(undefined, refresh), cut, closed);
   const { previous, yearAgo, byStore, sustained, references } = report;
   const choices = sustained.map((row, i) => ({ id: `categoria-${i + 1}`, type: row.change > 0 ? 'sube' : 'baja',
-    text: `${row.name}: ${signed.format(row.change)} prendas interanuales sumadas entre ${row.months.join(' y ')}.` }));
+    text: `${row.change > 0 ? 'Revisar disponibilidad' : 'Revisar surtido y stock por tienda'} de ${row.name}: ${signed.format(row.change)} prendas interanuales entre ${row.months.join(' y ')}.` }));
   const linked = references?.leaders.find(row => row.months >= 2);
   if (linked) choices.push({ id: 'referencia', type: 'referencia',
     text: `Revisar ${linked.supplier} · ${linked.reference}: ${linked.units} prendas vinculadas en ${linked.months} meses del trimestre.` });
   const byType = groupBy(choices, row => row.type);
   const fallback = [...byType.values()].map(rows => rows[0]).slice(0, 2);
-  const highlights = await prioritize({ period: 'quarterly', instruction, context: { previous, yearAgo, byStore }, choices, fallback, limit: 2 });
+  const highlights = await prioritize({ period: 'quarterly', instruction, capturedAt: report.capturedAt,
+    context: { previous, yearAgo, byStore }, choices, fallback, limit: 2 });
   return detail ? renderQuarterlyReport(report, highlights) : renderQuarterlySummary(report, highlights);
 }
 

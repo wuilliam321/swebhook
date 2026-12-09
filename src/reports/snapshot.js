@@ -41,4 +41,4 @@ async function getReportSnapshot(date = businessDate(), refresh = false) {
 
 const getDisplayHistory = (from, to) => readDisplayDays(cacheDirectory(), from, to);
 
-module.exports = { getReportSnapshot, getDisplayHistory };
+module.exports = { getReportSnapshot, getDisplayHistory, cacheDirectory };

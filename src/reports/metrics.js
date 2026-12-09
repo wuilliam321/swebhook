@@ -20,15 +20,32 @@ function rank(rows, field) {
     .sort((a, b) => b.units - a.units || a.name.localeCompare(b.name, 'es'));
 }
 
+function compareRanks(current, previous, field) {
+  const counts = rows => new Map(rank(rows, field).map(row => [row.name, row.units]));
+  const active = counts(current);
+  const prior = counts(previous);
+  return [...new Set([...active.keys(), ...prior.keys()])].map(name => ({
+    name, units: active.get(name) ?? 0, prior: prior.get(name) ?? 0,
+  }));
+}
+
+function volumeChanges(rows) {
+  const ranked = rows.filter(row => row.prior !== null && !['Sin categoría válida', 'Sin grupo'].includes(row.name))
+    .map(row => ({ ...row, change: row.units - row.prior })).sort((a, b) => b.change - a.change);
+  return { gain: ranked[0]?.change > 0 ? ranked[0] : null, loss: ranked.at(-1)?.change < 0 ? ranked.at(-1) : null };
+}
+
 function createPeriods(rows) {
   const earliest = rows.reduce((first, row) => !first || row.date < first ? row.date : first, null);
   return (from, to = from) => {
     const source = rows.filter(row => row.date >= from && row.date <= to);
+    const coverage = Object.fromEntries([...groupBy(source.filter(row => row.store), row => row.store)]
+      .map(([store, records]) => [store, new Set(records.map(row => row.date)).size]));
     const direct = sum(source.filter(row => row.op === 'Venta Directa' || row.pairedWithdrawalRow));
     const reserve = sum(source.filter(row => row.op === 'Apartado' && !row.pairedWithdrawalRow));
     const movements = source.filter(row => row.op === 'Venta Directa' || row.op === 'Apartado');
     const summary = { from, to, direct, reserve, total: direct + reserve,
-      returned: Math.abs(sum(source.filter(row => row.op === 'Devolución'))),
+      returned: Math.abs(sum(source.filter(row => row.op === 'Devolución'))), coverage,
       startsBeforeRecords: !earliest || from < earliest };
     return { summary, movements, source };
   };
@@ -40,7 +57,10 @@ function unitsRecorded(period, store) {
 }
 
 function compare({ summary: current }, { summary: previous }, equalDays = true) {
-  const comparable = equalDays && !current.startsBeforeRecords && !previous.startsBeforeRecords;
+  const coveredStores = Object.keys(current.coverage);
+  const sameCoverage = coveredStores.length > 0 && coveredStores.length === Object.keys(previous.coverage).length &&
+    coveredStores.every(store => current.coverage[store] === previous.coverage[store]);
+  const comparable = equalDays && sameCoverage && !current.startsBeforeRecords && !previous.startsBeforeRecords;
   return { current, previous, comparable,
     percentage: comparable && previous.total ? (current.total - previous.total) * 100 / previous.total : null };
 }
@@ -50,6 +70,14 @@ function compareRecorded(current, previous, equalDays) {
   if (current.source.length && previous.source.length) return comparison;
   return { current: { ...comparison.current, total: unitsRecorded(current) },
     previous: { ...comparison.previous, total: unitsRecorded(previous) }, comparable: false, percentage: null };
+}
+
+function compareWeek(current, previous) {
+  const coverageSlots = period => new Set(period.source.filter(row => row.store)
+    .map(row => JSON.stringify([row.store, weekOffset(row.date)])));
+  const active = coverageSlots(current);
+  const earlier = coverageSlots(previous);
+  return compareRecorded(current, previous, active.size === earlier.size && [...active].every(slot => earlier.has(slot)));
 }
 
 function toDatePeriods(period, cut) {
@@ -73,4 +101,5 @@ function rankVariants(movements, inventory) {
   });
 }
 
-module.exports = { stores, categoryName, sum, groupBy, rank, createPeriods, unitsRecorded, compare, compareRecorded, toDatePeriods, rankVariants };
+module.exports = { stores, categoryName, sum, groupBy, rank, compareRanks, volumeChanges,
+  createPeriods, unitsRecorded, compare, compareRecorded, compareWeek, toDatePeriods, rankVariants };

@@ -34,7 +34,8 @@ describe('Command: Report', () => {
         expect(context.chatStates[123]).toEqual({
             state: 'WAITING_FOR_REPORT_OPTION',
             botName: 'testBot',
-            botToken: 'token123'
+            botToken: 'token123',
+            cut: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
         });
         expect(sendTelegramKeyboard).toHaveBeenCalledWith(123, expect.stringContaining('¿Qué período deseas para el reporte?'),
             expect.arrayContaining([['Semana actual', 'Semana pasada'], ['Ver detalle', 'Actualizar captura']]), 'token123');

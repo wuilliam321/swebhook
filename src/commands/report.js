@@ -1,9 +1,9 @@
 const { enqueueJob, processCommandQueue, isJobDuplicate } = require('../queue');
 const { sendTelegramKeyboard, sendTelegramNotice } = require('../api/telegram');
 const { markEffect } = require('../conversations');
-const { businessDate } = require('../reports/dates');
+const { businessDate, shiftDate } = require('../reports/dates');
 const periods = [
-    [['Hoy', '0']],
+    [['Diario', '0']],
     [['Semana actual', '1'], ['Semana pasada', '2']],
     [['Mes actual', '3'], ['Mes pasado', '4']],
     [['Trimestre actual', '5'], ['Trimestre pasado', '6']],
@@ -13,16 +13,19 @@ const periodByLabel = new Map(periods.flat());
 const detailButton = 'Ver detalle';
 const refreshButton = 'Actualizar captura';
 const backButton = 'Volver';
+const previousCutButton = 'Usar cierre de ayer';
+const currentCutButton = 'Usar fecha de hoy';
 
-function askPeriod(chatId, token, mode, warning = '') {
+function askPeriod(chatId, token, mode, cut, warning = '') {
     const keyboard = periods.map(row => row.filter(([, period]) => !mode || period !== '2').map(([label]) => label));
     keyboard.push(mode ? [backButton] : [detailButton, refreshButton]);
+    keyboard.push([cut === businessDate() ? previousCutButton : currentCutButton]);
     const questions = {
         detalle: '¿De qué período quieres ver el detalle?',
         actualizar: '¿Qué reporte quieres generar con una captura actualizada?'
     };
     const question = questions[mode] ?? '¿Qué período deseas para el reporte?';
-    return sendTelegramKeyboard(chatId, warning + '📊 ' + question, keyboard, token);
+    return sendTelegramKeyboard(chatId, `${warning}📊 ${question}\nCorte de ventas: ${cut} (Caracas).`, keyboard, token);
 }
 
 /**
@@ -48,20 +51,28 @@ module.exports = {
             chatStates[chatId] = {
                 state: "WAITING_FOR_REPORT_OPTION",
                 botName: context.botName,
-                botToken: botToken
+                botToken: botToken,
+                cut: businessDate()
             };
-            await askPeriod(chatId, botToken);
+            await askPeriod(chatId, botToken, undefined, chatStates[chatId].cut);
             return;
         }
 
         // --- Step 2: Option Selection ---
         const chatState = chatStates[chatId];
         const storedBotToken = chatState.botToken || botToken;
+        const selectedCut = chatState.cut || businessDate();
+        if ([previousCutButton, currentCutButton].includes(userCommand)) {
+            const cut = shiftDate(businessDate(), userCommand === previousCutButton ? -1 : 0);
+            chatStates[chatId] = { ...chatState, cut };
+            await askPeriod(chatId, storedBotToken, chatState.mode, cut);
+            return;
+        }
         
         if ([detailButton, refreshButton, backButton].includes(userCommand)) {
             const mode = userCommand === detailButton ? 'detalle' : userCommand === refreshButton ? 'actualizar' : undefined;
             chatStates[chatId] = { ...chatState, mode };
-            await askPeriod(chatId, storedBotToken, mode);
+            await askPeriod(chatId, storedBotToken, mode, selectedCut);
             return;
         }
 
@@ -79,7 +90,7 @@ module.exports = {
                 originalMessageText: `/report ${option}${mode ? ` ${mode}` : ''}`,
                 jobType: 'report',
                 botToken: storedBotToken,
-                ...(commercial ? { cut: businessDate(), refresh, detail } : {})
+                ...(commercial ? { cut: selectedCut, refresh, detail } : {})
             };
 
             if (isJobDuplicate(job)) {
@@ -96,7 +107,7 @@ module.exports = {
 
             processCommandQueue();
         } else {
-            await askPeriod(chatId, storedBotToken, mode, '⚠️ Elige una opción del teclado.\n\n');
+            await askPeriod(chatId, storedBotToken, mode, selectedCut, '⚠️ Elige una opción del teclado.\n\n');
         }
     }
 };

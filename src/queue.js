@@ -232,7 +232,8 @@ async function processNextJob() {
                 const { generate, label, type, closed } = commercial;
                 try {
                     const reportText = await generate({ cut, refresh, closed, detail });
-                    const message = detail ? reportText : `${reportText}\n\nPara ver el desglose, abre /report y toca Ver detalle.`;
+                    const coverage = `Corte de ventas: ${cut}. La captura muestra registros, el cierre por tienda requiere confirmación.`;
+                    const message = [reportText, coverage, detail ? '' : 'Para ver el desglose, abre /report y toca Ver detalle.'].filter(Boolean).join('\n\n');
                     await sendTelegramMessage(chatId, message, token);
                     completed = true;
                 } catch (error) {
