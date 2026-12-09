@@ -41,7 +41,7 @@ module.exports = {
                 "[6] 📈 Trimestre pasado · reporte comercial\n" +
                 "[7] 📅 Año actual · reporte comercial\n" +
                 "[8] 📅 Año pasado · reporte comercial\n\n" +
-                "Agrega actualizar a una opción comercial para renovar la captura compartida.",
+                "Agrega detalle para ver el desglose o actualizar para renovar la captura. Ejemplo: 1 detalle.",
                 botToken
             );
             return;
@@ -53,19 +53,20 @@ module.exports = {
         
         // Only accept numbers 0-8
         const validOptions = [...commercialOptions, '2'];
-        const input = userCommand.trim().toLowerCase();
-        const refresh = commercialOptions.some(value => input === `${value} actualizar`);
-        const option = refresh ? input[0] : input;
+        const [option, modifier, extra] = userCommand.trim().toLowerCase().split(/\s+/);
+        const commercial = commercialOptions.includes(option);
+        const refresh = modifier === 'actualizar';
+        const detail = modifier === 'detalle';
 
-        if (validOptions.includes(option)) {
+        if (validOptions.includes(option) && !extra && (!modifier || (commercial && (refresh || detail)))) {
             // Enqueue a report generation job
             const job = {
                 chatId: chatId,
                 period: option,
-                originalMessageText: `/report ${option}`,
+                originalMessageText: `/report ${option}${modifier ? ` ${modifier}` : ''}`,
                 jobType: 'report',
                 botToken: storedBotToken,
-                ...(commercialOptions.includes(option) ? { cut: businessDate(), refresh } : {})
+                ...(commercial ? { cut: businessDate(), refresh, detail } : {})
             };
 
             if (isJobDuplicate(job)) {
@@ -82,7 +83,7 @@ module.exports = {
 
             processCommandQueue();
         } else {
-            await sendTelegramMessage(chatId, "⚠️ Responde con un número entre 0 y 8. Puedes agregar actualizar a una opción comercial.", storedBotToken);
+            await sendTelegramMessage(chatId, "⚠️ Responde con un número entre 0 y 8. Puedes agregar detalle o actualizar a una opción comercial.", storedBotToken);
         }
     }
 };

@@ -1,5 +1,6 @@
 const percent = new Intl.NumberFormat('es-VE', { maximumFractionDigits: 1, signDisplay: 'exceptZero' });
 const number = new Intl.NumberFormat('es-VE', { maximumFractionDigits: 1 });
+const signed = new Intl.NumberFormat('es-VE', { maximumFractionDigits: 1, signDisplay: 'exceptZero' });
 const dateTime = new Intl.DateTimeFormat('es-VE', { timeZone: 'America/Caracas', dateStyle: 'short', timeStyle: 'short' });
 
 const shortDate = date => `${date.slice(8)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
@@ -13,4 +14,16 @@ function comparisonText(label, { current, previous, percentage, comparable }) {
     `${shortDate(current.from)}–${shortDate(current.to)} vs ${shortDate(previous.from)}–${shortDate(previous.to)}`;
 }
 
-module.exports = { number, dateTime, shortDate, renderRank, states, comparisonText };
+function compactComparison(label, { current, previous, comparable }) {
+  const units = value => value === null ? 'sin registros' : number.format(value);
+  const change = comparable && current.total !== null && previous.total !== null
+    ? ` (${signed.format(current.total - previous.total)})` : '';
+  return `${label}: ${units(current.total)} vs ${units(previous.total)}${change}${comparable ? '' : ' · base parcial'}`;
+}
+
+function reportSummary({ title, headline, highlight, context, capturedAt }) {
+  return [title, headline.filter(Boolean).join('\n'), highlight ? `📌 ${highlight}` : '',
+    context.filter(Boolean).join('\n'), `Captura ${dateTime.format(new Date(capturedAt))} (Caracas)`].filter(Boolean).join('\n\n');
+}
+
+module.exports = { number, dateTime, shortDate, renderRank, states, comparisonText, compactComparison, reportSummary };

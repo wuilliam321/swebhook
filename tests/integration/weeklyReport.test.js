@@ -77,7 +77,7 @@ async function requestReport(option) {
   return axios.post.mock.calls.filter(([url]) => url.endsWith('/sendMessage')).at(-1)[1].text.replace(/\\/g, '');
 }
 
-test('entrega semanal y diario con corte Caracas, comparte la captura y permite refrescar', async () => {
+test('entrega resumen y detalle de cada reporte, comparte la captura y permite refrescar', async () => {
   jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'nextTick', 'setImmediate'] });
   jest.setSystemTime(new Date('2026-12-07T01:00:00Z'));
   expect(businessDate()).toBe('2026-12-06');
@@ -98,7 +98,7 @@ test('entrega semanal y diario con corte Caracas, comparte la captura y permite 
     return { data: { result: { message_id: ++sequence } } };
   });
   try {
-    const first = await requestReport('1');
+    const first = await requestReport('1 detalle');
     expect(first).toContain('corte 2026-12-06');
     expect(first).toContain('Semana: 2 frente a 3');
     expect(first).toContain('30/11/2026–06/12/2026 vs 23/11/2026–29/11/2026');
@@ -116,15 +116,24 @@ test('entrega semanal y diario con corte Caracas, comparte la captura y permite 
     expect(axios.get.mock.calls[0][1].params.getAll('ranges')).toHaveLength(13);
     expect(await fs.readFile(join(directory, 'snapshot.json'), 'utf8')).not.toContain('doc-interno');
     expect(prompts[0]).not.toContain('doc-interno');
+    const weeklySummary = await requestReport('1');
+    expect(weeklySummary).toContain('Prendas esta semana: 2 vs 3 (-1)');
+    expect(weeklySummary).toContain('Mes al día: 2 vs 2');
+    expect(weeklySummary).toContain('Últimos 30 días: 5 vs 3 (+2)');
+    expect(weeklySummary).toContain('📌 Revisar display');
+    expect(weeklySummary).not.toContain('Revisar exhibición');
+    expect(weeklySummary).not.toContain('30/11/2026');
+    expect(weeklySummary).toContain('Detalle: /report y luego 1 detalle');
+    expect(weeklySummary.length).toBeLessThan(first.length);
 
     modelReply = '["inventado"]';
-    const fallback = await requestReport('1');
+    const fallback = await requestReport('1 detalle');
     expect(fallback).toContain('Evaluar una prueba de publicidad');
     expect(fallback).not.toContain('inventado');
     expect(axios.get).toHaveBeenCalledTimes(1);
 
     modelReply = '["categoria"]';
-    const daily = await requestReport('0');
+    const daily = await requestReport('0 detalle');
     expect(daily).toContain('Reporte diario · corte 2026-12-06');
     expect(daily).toContain('Hoy: 2 prendas registradas');
     expect(daily).toContain('Directas: 1 · Apartadas: 1 · Devoluciones aparte: 1');
@@ -132,11 +141,16 @@ test('entrega semanal y diario con corte Caracas, comparte la captura y permite 
     expect(daily).toContain('Semana al día: 2 frente a 3');
     expect(daily).toContain('Mes al día: 2 frente a 2');
     expect(daily).toContain('VESTIDOS lideró el movimiento registrado de hoy');
+    const dailySummary = await requestReport('0');
+    expect(dailySummary).toContain('Hoy: 2 prendas registradas');
+    expect(dailySummary).toContain('History: sin registros');
+    expect(dailySummary).not.toContain('Prendas: A VESTIDO');
+    expect(dailySummary).toContain('Detalle: /report y luego 0 detalle');
     expect(axios.get).toHaveBeenCalledTimes(1);
 
     expect(await requestReport('0 actualizar')).toContain('Hoy: 2 prendas registradas');
     expect(axios.get).toHaveBeenCalledTimes(2);
-    expect(await requestReport('1')).toContain('2 frente a 3');
+    expect(await requestReport('1 detalle')).toContain('2 frente a 3');
     expect(axios.get).toHaveBeenCalledTimes(2);
 
     const observed = { code: 'S', size: 'M', group: 'G-S', type: 'BODY', available: 1, location: 'en-display',
@@ -146,7 +160,7 @@ test('entrega semanal y diario con corte Caracas, comparte la captura y permite 
     expect((await readDisplayDays(directory, '2026-12-03', '2026-12-03'))[0].items[0].available).toBe(2);
 
     modelReply = '["display"]';
-    const currentMonth = await requestReport('3');
+    const currentMonth = await requestReport('3 detalle');
     expect(currentMonth).toContain('Reporte mensual · mes al día');
     expect(currentMonth).toContain('Mes al día: 2 frente a 2');
     expect(currentMonth).toContain('01/12/2026–06/12/2026 vs 01/11/2026–06/11/2026');
@@ -155,7 +169,12 @@ test('entrega semanal y diario con corte Caracas, comparte la captura y permite 
     expect(currentMonth).toContain('Display con stock · 2/6 días con captura');
     expect(currentMonth).toContain('History · S BODY M: 2 días observados');
     expect(currentMonth).toContain('Revisar en History el código S');
-    const previousMonth = await requestReport('4');
+    const monthlySummary = await requestReport('3');
+    expect(monthlySummary).toContain('Prendas: 2 vs 2');
+    expect(monthlySummary).toContain('📌 Revisar en History el código S');
+    expect(monthlySummary).not.toContain('Tallas:');
+    expect(monthlySummary).toContain('Detalle: /report y luego 3 detalle');
+    const previousMonth = await requestReport('4 detalle');
     expect(previousMonth).toContain('Reporte mensual · mes cerrado');
     expect(previousMonth).toContain('Mes completo: 5 frente a 1 · comparación parcial');
     expect(previousMonth).toContain('01/11/2026–30/11/2026 vs 01/10/2026–31/10/2026');
@@ -164,7 +183,7 @@ test('entrega semanal y diario con corte Caracas, comparte la captura y permite 
     expect(axios.get).toHaveBeenCalledTimes(2);
 
     modelReply = '["referencia"]';
-    const currentQuarter = await requestReport('5');
+    const currentQuarter = await requestReport('5 detalle');
     expect(currentQuarter).toContain('Reporte trimestral · trimestre al día');
     expect(currentQuarter).toContain('Contra trimestre anterior: 8 frente a sin registros');
     expect(currentQuarter).toContain('01/10/2026–06/12/2026 vs 01/07/2026–05/09/2026');
@@ -173,21 +192,31 @@ test('entrega semanal y diario con corte Caracas, comparte la captura y permite 
     expect(currentQuarter).toContain('Proveedor X · R-1: 6 prendas en 2 meses · anterior sin base · interanual sin base');
     expect(currentQuarter).toContain('Revisar Proveedor X · R-1');
 
-    const previousQuarter = await requestReport('6');
+    const quarterlySummary = await requestReport('5');
+    expect(quarterlySummary).toContain('Proveedor identificado en 6/8 prendas');
+    expect(quarterlySummary).not.toContain('Evolución por mes');
+    expect(quarterlySummary).toContain('Detalle: /report y luego 5 detalle');
+    const previousQuarter = await requestReport('6 detalle');
     expect(previousQuarter).toContain('Reporte trimestral · trimestre cerrado');
     expect(previousQuarter).toContain('01/07/2026–30/09/2026 vs 01/04/2026–30/06/2026');
     expect(previousQuarter).toContain('01/07/2026–30/09/2026 vs 01/07/2025–30/09/2025');
     expect(previousQuarter).not.toContain('Proveedor X · R-1');
     expect(axios.get).toHaveBeenCalledTimes(2);
 
-    const thisYear = await requestReport('7');
+    const thisYear = await requestReport('7 detalle');
     expect(thisYear).toContain('Reporte anual · 2026 al día');
     expect(thisYear).toContain('Movimiento registrado: 8 · 01/01/2026–06/12/2026');
-    expect(thisYear).toContain('Comparación interanual: 8 frente a sin registros · comparación parcial');
+    expect(thisYear).toContain('Sin datos de 2025 en el rango comparable');
     expect(thisYear).toContain('El inicio del período queda fuera de la cobertura registrada');
-    expect(thisYear).toContain('Dic (parcial): 2 vs sin registros');
+    expect(thisYear).toContain('Dic (parcial): 2');
+    expect(thisYear).not.toContain('vs sin registros');
     expect(thisYear).not.toContain('Picos que coinciden');
-    const lastYear = await requestReport('8');
+    const annualSummary = await requestReport('7');
+    expect(annualSummary).toContain('8 prendas registradas');
+    expect(annualSummary).toContain('Sin datos de 2025 para comparar');
+    expect(annualSummary).not.toContain('Evolución por mes');
+    expect(annualSummary).toContain('Detalle: /report y luego 7 detalle');
+    const lastYear = await requestReport('8 detalle');
     expect(lastYear).toContain('Reporte anual · 2025 cerrado');
     expect(lastYear).toContain('Movimiento registrado: sin registros · 01/01/2025–31/12/2025');
     expect(axios.get).toHaveBeenCalledTimes(2);

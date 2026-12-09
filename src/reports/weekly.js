@@ -1,7 +1,7 @@
 const { isSheetError } = require('../api/salesReportSheets');
 const { shiftDate } = require('./dates');
 const { stores, categoryName, sum, groupBy, rank, createPeriods, unitsRecorded, compare, toDatePeriods, rankVariants } = require('./metrics');
-const { dateTime, renderRank, states, comparisonText } = require('./format');
+const { dateTime, renderRank, states, comparisonText, compactComparison, reportSummary } = require('./format');
 const { availableStock, onDisplay } = require('./displayHistory');
 
 const warehouses = new Map([
@@ -28,6 +28,8 @@ function buildActions(inventory, week, recent, leadingCategory) {
     id: `exhibir-${i + 1}`, type: 'exhibir',
     text: `Revisar exhibición en ${row.store}: grupo ${row.group}, ${row.type || row.code}, ${row.size || 'talla sin registrar'} ${row.color}. ` +
       `Movimientos registrados: ${unitsWeek} en la semana y ${unitsRecent} en 30 días. Variante ${row.code} guardada en ${row.sourceStore}, ${row.location}.`,
+    brief: `Revisar exhibición en ${row.store}: ${row.type ? `${row.type} ` : ''}${row.code}${row.size ? ` talla ${row.size}` : ''} en ${row.location}. ` +
+      `Grupo ${row.group}: ${unitsRecent} ${unitsRecent === 1 ? 'prenda' : 'prendas'} en 30 días.`,
   }));
   const recentTypes = new Set(recent.flatMap(row => (byCode.get(row.code) || []).map(item => key(row.store, item.type))));
   const slow = [...groupBy(display.filter(row => row.type && !recentTypes.has(key(row.sourceStore, row.type))),
@@ -35,7 +37,9 @@ function buildActions(inventory, week, recent, leadingCategory) {
     type: rows[0].type, units: rows.reduce((total, row) => total + row.available, 0) }))
     .sort((a, b) => b.units - a.units);
   const review = slow.slice(0, 2).map(({ store, type, units }, i) => ({ id: `revisar-${i + 1}`, type: 'revisar',
-    text: `Revisar display en ${store}: ${type} (${units} en la captura), sin movimientos registrados en 30 días. Confirmar antigüedad antes de rotar.` }));
+    text: `Revisar display en ${store}: ${type} (${units} en la captura), sin movimientos registrados en 30 días. Confirmar antigüedad antes de rotar.`,
+    brief: `Revisar display en ${store}: ${type} (${units} expuestas), sin movimiento registrado en 30 días. Verificar antigüedad.`,
+  }));
   const promotion = leadingCategory?.name && leadingCategory.name !== 'Sin categoría válida' ? [{ id: 'publicidad', type: 'publicidad',
     text: `Evaluar una prueba de publicidad para ${leadingCategory.name} (${leadingCategory.units} prendas esta semana) si hay tallas disponibles y margen.` }] : [];
   return { choices: [...displayMoves, ...review, ...promotion], fallback: [displayMoves[0], review[0], promotion[0]].filter(Boolean), slow };
@@ -82,4 +86,16 @@ function renderWeeklyReport(report, actions) {
   ].join('\n');
 }
 
-module.exports = { buildWeeklyReport, renderWeeklyReport };
+function renderWeeklySummary(report, actions) {
+  const { cut, week, month, rolling30, byStore, capturedAt } = report;
+  const leader = report.categories.find(row => row.name !== 'Sin categoría válida');
+  const action = actions[0];
+  return reportSummary({ title: `📊 Reporte semanal · ${cut}`, capturedAt,
+    headline: [compactComparison('Prendas esta semana', week), states(week.current)], highlight: action?.brief ?? action?.text,
+    context: [byStore.map(row => `${row.store}: ${row.current ?? 'sin registros'} vs ${row.previous ?? 'sin registros'}`).join(' · '),
+      leader ? `Lidera ${leader.name} (${leader.units}).` : '',
+      compactComparison('Mes al día', month), compactComparison('Últimos 30 días', rolling30)],
+  });
+}
+
+module.exports = { buildWeeklyReport, renderWeeklyReport, renderWeeklySummary };

@@ -56,7 +56,7 @@ function isJobDuplicate(job) {
             case 'gasto':
                 return j.spending === job.spending && j.fileId === job.fileId;
             case 'report':
-                return j.period === job.period && j.cut === job.cut && !!j.refresh === !!job.refresh;
+                return j.period === job.period && j.cut === job.cut && !!j.refresh === !!job.refresh && !!j.detail === !!job.detail;
             case 'product_lookup':
             case 'deposito_lookup':
                 return j.code === job.code;
@@ -226,13 +226,14 @@ async function processNextJob() {
 
         if (jobType === 'report') {
             // Handle report generation job
-            const { period, cut, refresh } = currentJob;
+            const { period, cut, refresh, detail } = currentJob;
             const commercial = commercialReports.get(period);
             if (commercial) {
                 const { generate, label, type, closed } = commercial;
                 try {
-                    const reportText = await generate({ cut, refresh, closed });
-                    await sendTelegramMessage(chatId, reportText, token);
+                    const reportText = await generate({ cut, refresh, closed, detail });
+                    const message = detail ? reportText : `${reportText}\n\nDetalle: /report y luego ${period} detalle.`;
+                    await sendTelegramMessage(chatId, message, token);
                     completed = true;
                 } catch (error) {
                     console.error(JSON.stringify({ event: `${type}_report_failed`, operationId: currentJob.operationId, ...errorDetails(error) }));

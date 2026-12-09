@@ -113,6 +113,7 @@ WhatsApp uses Meta Graph API with `GRAPH_API_TOKEN`, `PHONE_ID` and `WEBHOOK_VER
 - `/report` - Reportes comerciales y reportes financieros existentes
   - Escribe `/report` y elige un período entre `0` y `8`.
   - `0` genera el diario, `1` el semanal, `3` el mes al día, `4` el mes anterior, `5` el trimestre al día, `6` el trimestre anterior, `7` el año al día y `8` el año anterior. La opción `2` corresponde a la semana pasada del reporte financiero existente.
+  - Una opción comercial muestra el resumen. Responde al menú con `1 detalle`, por ejemplo, para ver sus fechas, rankings y evidencia completa.
   - Los reportes comerciales comparten una captura diaria de Sheets con `GOOGLE_SHEETS_SERVICE_ACCOUNT_FILE`. Compose conserva `REPORT_CACHE_DIR` en el volumen `sales-report-cache`, incluido un registro de display por fecha observada. Agrega `actualizar` a una opción comercial para renovar la captura. `GEMINI_API_KEY` habilita la priorización de señales y acciones. Si el modelo falla, se conserva la selección del servidor. Ver [plan.md](plan.md).
 
 - `/consulta_codigo` - Look up product information

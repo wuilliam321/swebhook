@@ -1,6 +1,6 @@
 const { businessDate, shiftDate } = require('./dates');
 const { stores, categoryName, groupBy, rank, sum, createPeriods, unitsRecorded, compareRecorded } = require('./metrics');
-const { dateTime, renderRank, states, comparisonText } = require('./format');
+const { dateTime, shortDate, renderRank, states, comparisonText, compactComparison, reportSummary } = require('./format');
 const { getReportSnapshot } = require('./snapshot');
 const { prioritize } = require('./prioritize');
 
@@ -143,7 +143,19 @@ function renderQuarterlyReport(report, highlights) {
   ].join('\n');
 }
 
-async function generateQuarterlyReport({ refresh = false, cut = businessDate(), closed = false } = {}) {
+function renderQuarterlySummary(report, highlights) {
+  const { closed, capturedAt, previous, yearAgo, categories, references } = report;
+  const leader = categories.find(row => row.name !== 'Sin categoría válida');
+  return reportSummary({ title: `📈 Reporte trimestral · ${closed ? 'cerrado' : 'al día'}`, capturedAt,
+    headline: [`${shortDate(previous.current.from)}–${shortDate(previous.current.to)}`,
+      compactComparison('Prendas vs trimestre anterior', previous), compactComparison('Prendas vs año pasado', yearAgo)],
+    highlight: highlights[0]?.text,
+    context: [leader ? `Lidera ${leader.name} (${leader.units}).` : '',
+      references ? `Proveedor identificado en ${references.matched}/${references.total} prendas.` : 'Compras sin cobertura en la captura.'],
+  });
+}
+
+async function generateQuarterlyReport({ refresh = false, cut = businessDate(), closed = false, detail = false } = {}) {
   const report = buildQuarterlyReport(await getReportSnapshot(cut, refresh), cut, closed);
   const { previous, yearAgo, byStore, sustained, references } = report;
   const choices = sustained.map((row, i) => ({ id: `categoria-${i + 1}`, type: row.change > 0 ? 'sube' : 'baja',
@@ -154,7 +166,7 @@ async function generateQuarterlyReport({ refresh = false, cut = businessDate(), 
   const byType = groupBy(choices, row => row.type);
   const fallback = [...byType.values()].map(rows => rows[0]).slice(0, 2);
   const highlights = await prioritize({ period: 'quarterly', instruction, context: { previous, yearAgo, byStore }, choices, fallback, limit: 2 });
-  return renderQuarterlyReport(report, highlights);
+  return detail ? renderQuarterlyReport(report, highlights) : renderQuarterlySummary(report, highlights);
 }
 
-module.exports = { buildQuarterlyReport, renderQuarterlyReport, generateQuarterlyReport };
+module.exports = { buildQuarterlyReport, renderQuarterlyReport, renderQuarterlySummary, generateQuarterlyReport };

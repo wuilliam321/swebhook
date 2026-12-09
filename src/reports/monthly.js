@@ -1,7 +1,7 @@
 const { isSheetError } = require('../api/salesReportSheets');
 const { businessDate, shiftDate } = require('./dates');
 const { stores, categoryName, groupBy, rank, sum, compareRecorded, createPeriods, unitsRecorded } = require('./metrics');
-const { number, dateTime, shortDate, renderRank, states, comparisonText } = require('./format');
+const { number, dateTime, shortDate, renderRank, states, comparisonText, compactComparison, reportSummary } = require('./format');
 const { getReportSnapshot, getDisplayHistory } = require('./snapshot');
 const { prioritize } = require('./prioritize');
 
@@ -131,7 +131,18 @@ function renderMonthlyReport(report, highlights) {
   ].join('\n');
 }
 
-async function generateMonthlyReport({ refresh = false, cut = businessDate(), closed = false } = {}) {
+function renderMonthlySummary(report, highlights) {
+  const { closed, capturedAt, comparison, categories, byStore, display } = report;
+  const leader = categories.find(row => row.units && row.name !== 'Sin categoría válida');
+  return reportSummary({ title: `🗓️ Reporte mensual · ${comparison.current.from.slice(0, 7)}${closed ? '' : ' al día'}`, capturedAt,
+    headline: [compactComparison('Prendas', comparison), leader ? `Lidera ${leader.name} (${leader.units}).` : ''],
+    highlight: highlights[0]?.text,
+    context: [byStore.map(row => `${row.store}: ${row.units ?? 'sin registros'} vs ${row.prior ?? 'sin registros'}`).join(' · '),
+      `Display: ${display.capturedDays}/${display.duration} días observados${display.capturedDays < 2 ? ' · poca cobertura' : ''}.`],
+  });
+}
+
+async function generateMonthlyReport({ refresh = false, cut = businessDate(), closed = false, detail = false } = {}) {
   const snapshot = await getReportSnapshot(cut, refresh);
   const { from, to } = monthlyDates(cut, closed);
   const report = buildMonthlyReport(snapshot, await getDisplayHistory(from, to), cut, closed);
@@ -144,7 +155,7 @@ async function generateMonthlyReport({ refresh = false, cut = businessDate(), cl
   const { comparison, byStore, dates, display: exposureCoverage } = report;
   const highlights = await prioritize({ period: 'monthly', instruction, context: { comparison, byStore, dates,
     capturedDays: exposureCoverage.capturedDays }, choices, fallback, limit: 2 });
-  return renderMonthlyReport(report, highlights);
+  return detail ? renderMonthlyReport(report, highlights) : renderMonthlySummary(report, highlights);
 }
 
-module.exports = { buildMonthlyReport, renderMonthlyReport, generateMonthlyReport };
+module.exports = { buildMonthlyReport, renderMonthlyReport, renderMonthlySummary, generateMonthlyReport };

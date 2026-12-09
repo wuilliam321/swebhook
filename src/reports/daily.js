@@ -1,6 +1,6 @@
 const { businessDate, shiftDate } = require('./dates');
 const { stores, categoryName, rank, createPeriods, unitsRecorded, compareRecorded, toDatePeriods, rankVariants } = require('./metrics');
-const { number, dateTime, shortDate, renderRank, states, comparisonText } = require('./format');
+const { number, dateTime, shortDate, renderRank, states, comparisonText, compactComparison, reportSummary } = require('./format');
 const { getReportSnapshot } = require('./snapshot');
 const { prioritize } = require('./prioritize');
 
@@ -62,11 +62,21 @@ function renderDailyReport(report, highlights) {
   ].join('\n');
 }
 
-async function generateDailyReport({ refresh = false, cut = businessDate() } = {}) {
+function renderDailySummary(report, highlights) {
+  const { units, baseline, byStore, week, month, cut, capturedAt } = report;
+  return reportSummary({ title: `📅 Reporte diario · ${cut}`, capturedAt, highlight: highlights[0]?.text,
+    headline: [units === null ? 'Hoy: sin registros de operación' : `Hoy: ${units} prendas registradas`,
+      baseline.count ? `Días equivalentes: ${baselineText(baseline)}.` : 'Sin registros en los cuatro días equivalentes.'],
+    context: [byStore.map(row => `${row.store}: ${row.units ?? 'sin registros'}`).join(' · '),
+      compactComparison('Semana al día', week), compactComparison('Mes al día', month)],
+  });
+}
+
+async function generateDailyReport({ refresh = false, cut = businessDate(), detail = false } = {}) {
   const report = buildDailyReport(await getReportSnapshot(cut, refresh), cut);
   const choices = dailyHighlights(report);
   const highlights = await prioritize({ period: 'daily', instruction, context: report, choices, fallback: choices.slice(0, 1), limit: 1 });
-  return renderDailyReport(report, highlights);
+  return detail ? renderDailyReport(report, highlights) : renderDailySummary(report, highlights);
 }
 
-module.exports = { buildDailyReport, renderDailyReport, generateDailyReport };
+module.exports = { buildDailyReport, renderDailyReport, renderDailySummary, generateDailyReport };
