@@ -16,7 +16,7 @@ const { getCurrentJob } = require('../../src/queue');
 const { sessionFor } = require('../../src/conversations');
 const { businessDate } = require('../../src/reports/dates');
 const { buildDailyReport, renderDailyReport } = require('../../src/reports/daily');
-const { buildWeeklyReport, renderWeeklySummary } = require('../../src/reports/weekly');
+const { buildWeeklyReport, renderWeeklyReport, renderWeeklySummary } = require('../../src/reports/weekly');
 const { buildMonthlyReport, renderMonthlyReport, renderMonthlySummary } = require('../../src/reports/monthly');
 const { buildQuarterlyReport } = require('../../src/reports/quarterly');
 const { buildAnnualReport, renderAnnualReport } = require('../../src/reports/annual');
@@ -360,6 +360,50 @@ test('semanal separa stock bajo y reposición exacta de un cierre sin registros'
   expect(summary).toContain('Reponer en piso en Rodeo: A talla M');
   expect(summary).toContain('saldo 1 en A1 · 2 movimientos del SKU en 30 días');
   expect(summary).not.toContain('talla L');
+});
+
+test('inventario semanal confirma grupos completos por tienda y separa ubicaciones sin verificar', () => {
+  const item = (code, group, sourceStore, location, extra = {}) => ({
+    code, group, sourceStore, location, size: 'M', available: 1, sold: 'NO', reserved: 'NO', removed: 'NO', ...extra,
+  });
+  const movement = (date, store, group, qty = 1, op = 'Venta Directa') => ({
+    date, store, group, code: group, qty, op, parent: 'SUPERIORES',
+  });
+  const snapshot = { capturedAt: '2026-12-09T00:00:00Z',
+    sales: [
+      movement('2026-10-01', 'Rodeo', 'OLD'), movement('2026-11-02', 'Rodeo', 'G', 2),
+      movement('2026-12-08', 'Rodeo', 'G', 5), movement('2026-12-08', 'Rodeo', 'EXHIBIDO'),
+      movement('2026-12-08', 'Rodeo', 'DUDOSO'), movement('2026-12-08', 'History', 'H', 3, 'Apartado'),
+      movement('2026-12-08', 'History', 'H', 9, 'Retiro Apartado'),
+    ],
+    inventory: [
+      item('G1', 'G', 'Rodeo', 'gaveta'), item('G2', 'G', 'Mesanina/Rodeo', 'rod-70', { size: 'L' }),
+      item('G3', 'G', 'Deposito/Rodeo', 'rod-1'),
+      item('G4', 'G', 'History', 'en-display'),
+      item('G5', 'G', 'Rodeo', 'en-display', { available: 0 }),
+      item('E1', 'EXHIBIDO', 'Rodeo', 'EN-DISPLAY'), item('E2', 'EXHIBIDO', 'Deposito/Rodeo', 'rod-2'),
+      item('D1', 'DUDOSO', 'Rodeo', ''), item('D2', 'DUDOSO', 'Deposito/Rodeo', 'rod-3'),
+      item('D2', 'DUDOSO', 'Rodeo', 'en-display'), item('D3', 'DUDOSO', 'Rodeo', 'gaveta'),
+      item('H1', 'H', 'Deposito/History', 'hist-1'),
+    ],
+    purchases: { references: [{ code: 'G3', supplier: 'Proveedor Uno', reference: 'REF-1' }], ambiguousCodes: ['G1'] },
+  };
+  const report = buildWeeklyReport(snapshot, '2026-12-08');
+  const [rodeo, history] = report.storedGroups;
+  expect(rodeo.candidates).toEqual([expect.objectContaining({
+    group: 'G', units: 5, prior: 2, available: 3, supplierCodes: ['Proveedor Uno · REF-1'],
+    locations: ['Deposito/Rodeo · rod-1', 'Rodeo · gaveta', 'Mesanina/Rodeo · rod-70'],
+  })]);
+  expect(rodeo.unverified).toEqual(['DUDOSO']);
+  expect(history.candidates).toEqual([expect.objectContaining({ group: 'H', units: 3, prior: null })]);
+  const summary = renderWeeklySummary(report, []);
+  expect(summary).toContain('Inventario · Grupos para sacar a piso');
+  expect(summary).toContain('History · Grupo H');
+  expect(summary).toContain('3 en 30 días (1/30 días con registros · base parcial)');
+  const detail = renderWeeklyReport(report, []);
+  expect(detail).toContain('Proveedor: Proveedor Uno · REF-1.');
+  expect(detail).toContain('Categoría padre en la tienda: 7 vs 2 en 30 días.');
+  expect(detail).toContain('Por verificar: DUDOSO.');
 });
 
 test('mensual conserva totales sin declarar tendencia con tiendas distintas', () => {

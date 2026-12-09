@@ -3,6 +3,7 @@ const { shiftDate } = require('./dates');
 const { stores, categoryName, sum, groupBy, rank, compareRanks, volumeChanges, createPeriods, unitsRecorded, compareRecorded, compareWeek, toDatePeriods, rankVariants } = require('./metrics');
 const { dateTime, renderRank, states, comparisonText, compactComparison, changeLines, reportSummary } = require('./format');
 const { availableStock, onDisplay, stockAlerts, warehouseStores } = require('./displayHistory');
+const { findStoredGroups, renderStoredGroups } = require('./storedGroups');
 const key = (...values) => JSON.stringify(values);
 
 function buildActions(inventory, week, recent, leadingCategory, coverage) {
@@ -83,11 +84,13 @@ function buildWeeklyReport(snapshot, cut) {
     ? volumeChanges(compareRanks(week.movements, previousWeek.movements, row => categoryName(row.parent))) : {};
   return { cut, capturedAt: snapshot.capturedAt, week: weeklyComparison, categoryChanges,
     month: compareRecorded(month, previousMonth, equalMonthDays), rolling30: compareRecorded(recent, previousRecent),
+    storedGroups: findStoredGroups(snapshot, recent, previousRecent),
     categories, groups, variants, byStore, actions, invalidSales: snapshot.invalidSales || 0, ambiguousPairs: snapshot.ambiguousPairs || 0 };
 }
 
 function renderWeeklyReport(report, actions) {
   const { week, month, rolling30, categories, groups, variants, byStore } = report;
+  const inventory = renderStoredGroups(report.storedGroups, true);
   const noMovement = report.actions.slow.slice(0, 2).map(row => `${row.store}: ${row.type} (${row.units} expuestas, ${row.observedDays}/30 días con registros)`).join('; ');
   const indicators = [
     categories.length ? `Categorías: ${renderRank(categories)}.` : '',
@@ -104,6 +107,7 @@ function renderWeeklyReport(report, actions) {
     comparisonText('Mes al día', month), '', comparisonText('Últimos 30 días', rolling30), '',
     '🏬 Por tienda', ...byStore.map(row => `• ${row.store}: ${row.current ?? 'sin registros'} vs ${row.previous ?? 'sin registros'}`),
     ...(indicators.length ? ['', 'Detalle', ...indicators] : []),
+    '', inventory,
     ...(actions.length ? ['', '📌 Acciones para revisar', actions.map(action => `• ${action.text}`).join('\n\n')] : []),
     '', 'Compra: validar cobertura por talla y plazo de reposición antes de decidir.',
     `Inventario capturado ${dateTime.format(new Date(report.capturedAt))} (Caracas)`,
@@ -116,6 +120,7 @@ function renderWeeklySummary(report, actions) {
   const action = actions[0];
   const display = report.actions.slow[0];
   const low = report.actions.lowStock[0];
+  const inventory = renderStoredGroups(report.storedGroups);
   return reportSummary({ title: `📊 Reporte semanal · ${cut}`, capturedAt,
     headline: [compactComparison('Prendas esta semana', week), states(week.current)], highlight: action?.brief ?? action?.text,
     context: [byStore.map(row => `${row.store}: ${row.current ?? 'sin registros'} vs ${row.previous ?? 'sin registros'}`).join(' · '),
@@ -124,7 +129,8 @@ function renderWeeklySummary(report, actions) {
       display && action?.type !== 'revisar' ? `Display a revisar: ${display.type} en ${display.store}, ${display.units} expuestas. Sin movimiento en ${display.observedDays}/30 días con registros.` : '',
       displayCoverage(report.actions),
       low ? `Stock a revisar. ${renderStockAlert(low)}` : '',
-      compactComparison('Mes al día', month), compactComparison('Últimos 30 días', rolling30)],
+      compactComparison('Mes al día', month), compactComparison('Últimos 30 días', rolling30),
+      `\n${inventory}`],
   });
 }
 

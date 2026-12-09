@@ -30,6 +30,8 @@ El teclado muestra la fecha de Caracas elegida. **Usar cierre de ayer** permite 
 
 Para evaluar rotación por tipo, la tienda debe tener movimiento de prendas y cada SKU movido debe tener un tipo identificable. Mostrar cuántos días tienen registros en la ventana de 30 días. Las alertas de saldo excluyen SKU retirados. El stock bajo pide verificación y el ajuste de compra requiere plazo, costo y presupuesto. Para aumentar pauta se necesitan margen y resultados de campaña. La selección de recomendaciones se guarda por captura y evidencia en el volumen del reporte para conservarla entre resumen y detalle, incluso tras reiniciar.
 
+El semanal incluye **Inventario · Grupos para sacar a piso**. Cruza el movimiento de 30 días con el grupo por tienda y el saldo de sus variantes en la captura. Incluye stock en depósito y dentro de tienda. Basta una variante disponible en `en-display` para excluir el grupo de esa tienda. Ubicaciones o saldos dudosos pasan a verificación. La comparación con los 30 días anteriores exige cobertura comparable de esa tienda. El resumen muestra un grupo por tienda y el detalle hasta dos, con saldo, tallas, ubicaciones, categoría padre y referencias de Compras verificadas por SKU. Las dos vistas indican cuántos candidatos adicionales quedaron fuera. Validado en local. Pendiente de prueba en Telegram.
+
 ## Reglas de negocio y fuentes
 
 - El dueño solicita `/report` manualmente, después del cierre. El día se incluye completo. Fecha comercial en `America/Caracas`. Una tienda sin filas queda como «sin registros» hasta que exista confirmación de cierre. Marcar la fecha de la captura de inventario.
