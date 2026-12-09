@@ -127,7 +127,7 @@ function renderQuarterlyReport(report, highlights) {
   const supplierLines = references ? [
     `${references.matched}/${references.total} prendas vinculadas · ${references.unmatched} sin referencia · ${references.ambiguous} ambiguas.`,
     ...references.leaders.map(row => `• ${row.supplier} · ${row.reference}: ${row.units} prendas en ${row.months} ${row.months === 1 ? 'mes' : 'meses'} · anterior ${row.prior ?? 'sin base'} · interanual ${row.lastYear ?? 'sin base'}.`),
-  ] : ['Sin catálogo de Compras válido en la captura. Usa 5 actualizar o 6 actualizar para renovarla.'];
+  ] : ['Sin catálogo de Compras válido en la captura. Abre /report y toca Actualizar captura.'];
   return [
     `📈 Reporte trimestral · ${report.closed ? 'trimestre cerrado' : 'trimestre al día'}`, '',
     comparisonText('Contra trimestre anterior', previous), '', comparisonText('Contra mismo trimestre del año pasado', yearAgo),

@@ -306,7 +306,7 @@ test.each(['progress', 'confirmation'])('fallo de notificación %s no pierde ni 
 });
 
 test('comandos report, deposito y cierre conservan trabajo API', async () => {
-  await send('/report'); await reply('2'); await flush();
+  await send('/report'); await reply('Semana pasada'); await flush();
   expect(callSalesReportAPI).toHaveBeenCalledWith('2');
   await send('/deposito'); await reply('DEP123'); await flush();
   expect(callDepositoLookupAPI).toHaveBeenCalledWith('DEP123');
@@ -409,7 +409,7 @@ test('gasto encolado continúa una sola vez aunque falle el aviso', async () => 
 });
 
 test.each([
-  ['/report', '2', () => callSalesReportAPI],
+  ['/report', 'Semana pasada', () => callSalesReportAPI],
   ['/consulta_codigo', 'SYNTHETIC', () => callProductLookupAPI],
   ['/deposito', 'SYNTHETIC', () => callDepositoLookupAPI]
 ])('%s procesa una sola vez aunque falle el aviso de recepción', async (command, input, api) => {

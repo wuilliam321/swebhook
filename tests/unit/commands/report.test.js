@@ -1,6 +1,6 @@
 const reportCommand = require('../../../src/commands/report');
 const { enqueueJob, processCommandQueue, isJobDuplicate } = require('../../../src/queue');
-const { sendTelegramMessage, sendTelegramNotice } = require('../../../src/api/telegram');
+const { sendTelegramKeyboard, sendTelegramNotice } = require('../../../src/api/telegram');
 
 jest.mock('../../../src/queue');
 jest.mock('../../../src/api/telegram');
@@ -36,11 +36,12 @@ describe('Command: Report', () => {
             botName: 'testBot',
             botToken: 'token123'
         });
-        expect(sendTelegramMessage).toHaveBeenCalledWith(123, expect.stringContaining('¿Qué período deseas para el reporte?'), 'token123');
+        expect(sendTelegramKeyboard).toHaveBeenCalledWith(123, expect.stringContaining('¿Qué período deseas para el reporte?'),
+            expect.arrayContaining([['Semana actual', 'Semana pasada'], ['Ver detalle', 'Actualizar captura']]), 'token123');
     });
 
     test('execute Step 2: should handle valid option (3 - Month)', async () => {
-        context.userCommand = '3';
+        context.userCommand = 'Mes actual';
         context.chatStates[123] = { state: 'WAITING_FOR_REPORT_OPTION', botToken: 'token123' };
         
         await reportCommand.execute(context);
@@ -63,11 +64,11 @@ describe('Command: Report', () => {
 
         expect(enqueueJob).not.toHaveBeenCalled();
         expect(context.chatStates[123]).toBeDefined(); // State should remain
-        expect(sendTelegramMessage).toHaveBeenCalledWith(123, expect.stringContaining('un número entre 0 y 8'), 'token123');
+        expect(sendTelegramKeyboard).toHaveBeenCalledWith(123, expect.stringContaining('Elige una opción del teclado'), expect.any(Array), 'token123');
     });
 
     test('execute Step 2: should notify if job is duplicate', async () => {
-        context.userCommand = '3';
+        context.userCommand = 'Mes actual';
         context.chatStates[123] = { state: 'WAITING_FOR_REPORT_OPTION', botToken: 'token123' };
         isJobDuplicate.mockReturnValue(true);
         

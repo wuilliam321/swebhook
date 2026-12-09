@@ -79,7 +79,7 @@ beforeEach(async () => {
 
 
 test.each([
-  ['/report', '2', () => callSalesReportAPI],
+  ['/report', 'Semana pasada', () => callSalesReportAPI],
   ['/consulta_codigo', '6400', () => callProductLookupAPI],
   ['/deposito', '6400', () => callDepositoLookupAPI]
 ])('%s encola sin abrir reply sobre aviso y conserva procesamiento si falla el aviso', async (command, input, api) => {
@@ -289,7 +289,7 @@ test('fallo de aviso al retomar no resucita reembolso que terminó en segundo pl
 });
 
 test.each([
-  ['/report', '2', () => callSalesReportAPI],
+  ['/report', 'Semana pasada', () => callSalesReportAPI],
   ['/consulta_codigo', '6400', () => callProductLookupAPI],
   ['/deposito', '6400', () => callDepositoLookupAPI],
   ['/gasto', '100 taxi', () => callSpendingAPI]

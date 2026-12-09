@@ -14,7 +14,7 @@ Validar localmente con datos sintéticos, la captura del dry run si todavía est
 | Trimestral | Evolución por mes y tienda, trimestre anterior e interanual al mismo avance. Cambios de categoría en al menos dos meses completos. Referencias de proveedor cuando el cruce por código conserve el total de unidades. | Aprobado para avanzar. |
 | Anual | Evolución mensual, picos observados en ambos años y cambio de surtido por tienda. Mostrar total del período, comparar años completos o el tramo común y marcar cobertura incompleta. | Probado en Telegram y aprobado. |
 
-La revisión de legibilidad deja un resumen predeterminado en los cinco reportes, con las cifras principales y una señal o acción destacada cuando hay evidencia. Para ver fechas, rankings y acciones completas, abrir `/report` y responder con la opción y `detalle`, por ejemplo `1 detalle`. Ambas vistas usan la captura del día y conservan las reglas de cálculo. Validar el formato final en Telegram.
+La revisión de legibilidad deja un resumen predeterminado en los cinco reportes, con las cifras principales y una señal o acción destacada cuando hay evidencia. Para ver fechas, rankings y acciones completas, abrir `/report` y tocar **Ver detalle** y elegir el período. Ambas vistas usan la captura del día y conservan las reglas de cálculo. Validar el formato final en Telegram.
 
 ## Reglas de negocio y fuentes
 
@@ -37,4 +37,4 @@ La revisión de legibilidad deja un resumen predeterminado en los cinco reportes
 
 - Corte comercial del 6 de diciembre de 2026. El semanal reprodujo 38 prendas (37 directas y 1 apartada) frente a 85, el mes al día 34 frente a 25 y los 30 días 253 frente a 106. La captura de stock fue del 8 de diciembre y se usó para sugerencias actuales. El estilo 8565 de Rodeo tenía M y L amarillas guardadas en `rod-depo-07`.
 - Se verificaron 17 ventanas, una ejecución local repetible y la lectura agrupada. La captura de sesión `/tmp/7db-report-dry-run/captura.json` es opcional y temporal. Contiene datos comerciales, por lo que queda fuera de Git. Mantener en el repo pruebas sintéticas reproducibles.
-- Comprobar las pruebas locales y que el contenedor despliega el commit esperado. Probar `/report` opción `0` para el diario, `1` para el semanal, `3` para mes actual, `4` para mes pasado, `5` para trimestre actual, `6` para trimestre pasado, `7` para año actual y `8` para año pasado. Comparten la captura y admiten `detalle` y `actualizar`. Si una captura previa al trimestral todavía no incluye Compras, usar `5 actualizar` una vez.
+- Comprobar las pruebas locales y que el contenedor despliega el commit esperado. Probar los períodos de `/report` mediante sus botones. **Ver detalle** conserva la captura y **Actualizar captura** la renueva. Si falta el catálogo de Compras, tocar **Actualizar captura** antes de seleccionar el trimestre.

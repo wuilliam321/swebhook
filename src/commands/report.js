@@ -1,12 +1,33 @@
 const { enqueueJob, processCommandQueue, isJobDuplicate } = require('../queue');
-const { sendTelegramMessage, sendTelegramNotice } = require('../api/telegram');
+const { sendTelegramKeyboard, sendTelegramNotice } = require('../api/telegram');
 const { markEffect } = require('../conversations');
 const { businessDate } = require('../reports/dates');
-const commercialOptions = ['0', '1', '3', '4', '5', '6', '7', '8'];
+const periods = [
+    [['Hoy', '0']],
+    [['Semana actual', '1'], ['Semana pasada', '2']],
+    [['Mes actual', '3'], ['Mes pasado', '4']],
+    [['Trimestre actual', '5'], ['Trimestre pasado', '6']],
+    [['Año actual', '7'], ['Año pasado', '8']]
+];
+const periodByLabel = new Map(periods.flat());
+const detailButton = 'Ver detalle';
+const refreshButton = 'Actualizar captura';
+const backButton = 'Volver';
+
+function askPeriod(chatId, token, mode, warning = '') {
+    const keyboard = periods.map(row => row.filter(([, period]) => !mode || period !== '2').map(([label]) => label));
+    keyboard.push(mode ? [backButton] : [detailButton, refreshButton]);
+    const questions = {
+        detalle: '¿De qué período quieres ver el detalle?',
+        actualizar: '¿Qué reporte quieres generar con una captura actualizada?'
+    };
+    const question = questions[mode] ?? '¿Qué período deseas para el reporte?';
+    return sendTelegramKeyboard(chatId, warning + '📊 ' + question, keyboard, token);
+}
 
 /**
  * Command to generate financial reports.
- * Usage: /report (Step 1) followed by an option 0-8 (Step 2).
+ * Usage: /report (Step 1) followed by a period or a menu action (Step 2).
  */
 module.exports = {
     /**
@@ -29,21 +50,7 @@ module.exports = {
                 botName: context.botName,
                 botToken: botToken
             };
-            await sendTelegramMessage(
-                chatId,
-                "📊 ¿Qué período deseas para el reporte?\n" +
-                "[0] 📅 Hoy · reporte comercial\n" +
-                "[1] 🗓️ Semana actual · reporte comercial\n" +
-                "[2] 📆 Semana pasada\n" +
-                "[3] 🗓️ Mes actual · reporte comercial\n" +
-                "[4] 📆 Mes pasado · reporte comercial\n" +
-                "[5] 📊 Trimestre actual · reporte comercial\n" +
-                "[6] 📈 Trimestre pasado · reporte comercial\n" +
-                "[7] 📅 Año actual · reporte comercial\n" +
-                "[8] 📅 Año pasado · reporte comercial\n\n" +
-                "Agrega detalle para ver el desglose o actualizar para renovar la captura. Ejemplo: 1 detalle.",
-                botToken
-            );
+            await askPeriod(chatId, botToken);
             return;
         }
 
@@ -51,19 +58,25 @@ module.exports = {
         const chatState = chatStates[chatId];
         const storedBotToken = chatState.botToken || botToken;
         
-        // Only accept numbers 0-8
-        const validOptions = [...commercialOptions, '2'];
-        const [option, modifier, extra] = userCommand.trim().toLowerCase().split(/\s+/);
-        const commercial = commercialOptions.includes(option);
-        const refresh = modifier === 'actualizar';
-        const detail = modifier === 'detalle';
+        if ([detailButton, refreshButton, backButton].includes(userCommand)) {
+            const mode = userCommand === detailButton ? 'detalle' : userCommand === refreshButton ? 'actualizar' : undefined;
+            chatStates[chatId] = { ...chatState, mode };
+            await askPeriod(chatId, storedBotToken, mode);
+            return;
+        }
 
-        if (validOptions.includes(option) && !extra && (!modifier || (commercial && (refresh || detail)))) {
+        const option = periodByLabel.get(userCommand);
+        const { mode } = chatState;
+        const commercial = option !== '2';
+        const refresh = mode === 'actualizar';
+        const detail = mode === 'detalle';
+
+        if (option && (commercial || !mode)) {
             // Enqueue a report generation job
             const job = {
                 chatId: chatId,
                 period: option,
-                originalMessageText: `/report ${option}${modifier ? ` ${modifier}` : ''}`,
+                originalMessageText: `/report ${option}${mode ? ` ${mode}` : ''}`,
                 jobType: 'report',
                 botToken: storedBotToken,
                 ...(commercial ? { cut: businessDate(), refresh, detail } : {})
@@ -83,7 +96,7 @@ module.exports = {
 
             processCommandQueue();
         } else {
-            await sendTelegramMessage(chatId, "⚠️ Responde con un número entre 0 y 8. Puedes agregar detalle o actualizar a una opción comercial.", storedBotToken);
+            await askPeriod(chatId, storedBotToken, mode, '⚠️ Elige una opción del teclado.\n\n');
         }
     }
 };

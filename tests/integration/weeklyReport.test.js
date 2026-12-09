@@ -13,6 +13,7 @@ const axios = require('axios').default;
 const app = require('../../src/app');
 const { accessToken } = require('../../src/api/sheetsExpenses');
 const { getCurrentJob } = require('../../src/queue');
+const { sessionFor } = require('../../src/conversations');
 const { businessDate } = require('../../src/reports/dates');
 const { buildDailyReport, renderDailyReport } = require('../../src/reports/daily');
 const { buildMonthlyReport, renderMonthlyReport } = require('../../src/reports/monthly');
@@ -62,14 +63,38 @@ const route = app._router.stack.find(layer => layer.route?.path === '/telegram')
 let sequence = 0;
 async function send(text) {
   const body = { update_id: ++sequence, message: { message_id: ++sequence, from: { id: 1 }, chat: { id: 10, type: 'private' }, text } };
+  await dispatch(body);
+}
+
+async function dispatch(body) {
   const reply = { status(code) { this.code = code; return this; }, send() { return this; } };
   await route({ body, params: {} }, reply);
   expect(reply.code).toBe(200);
 }
 
+const reportPrompt = () => sessionFor('123456', 10, 1).prompt;
+
+async function tap(label, prompt = reportPrompt()) {
+  const keyboard = axios.post.mock.calls.filter(([url, payload]) =>
+    url.endsWith('/sendMessage') && payload.reply_markup?.inline_keyboard).at(-1)[1].reply_markup.inline_keyboard;
+  const index = prompt.values.indexOf(label);
+  expect(index).toBeGreaterThanOrEqual(0);
+  const data = `flow:${prompt.id}:${index}`;
+  if (prompt === reportPrompt()) expect(keyboard.flat().find(button => button.text === label).callback_data).toBe(data);
+  await dispatch({ update_id: ++sequence, callback_query: { id: String(++sequence), from: { id: 1 },
+    message: { message_id: prompt.messageId, chat: { id: 10, type: 'private' } }, data } });
+}
+
 async function requestReport(option) {
   await send('/report');
-  await send(option);
+  const [period, mode] = option.split(' ');
+  const labels = ['Hoy', 'Semana actual', 'Semana pasada', 'Mes actual', 'Mes pasado',
+    'Trimestre actual', 'Trimestre pasado', 'Año actual', 'Año pasado'];
+  if (mode) {
+    await tap(mode === 'detalle' ? 'Ver detalle' : 'Actualizar captura');
+    expect(reportPrompt().values).not.toContain('Semana pasada');
+  }
+  await tap(labels[Number(period)]);
   for (let attempt = 0; getCurrentJob() && attempt < 100; attempt++) {
     await new Promise(resolve => setTimeout(resolve, 5));
   }
@@ -98,6 +123,14 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     return { data: { result: { message_id: ++sequence } } };
   });
   try {
+    await send('/report');
+    await tap('Ver detalle');
+    const oldMenu = reportPrompt();
+    await tap('Volver');
+    expect(reportPrompt().values).toContain('Semana pasada');
+    await tap('Semana actual', oldMenu);
+    expect(axios.get).not.toHaveBeenCalled();
+
     const first = await requestReport('1 detalle');
     expect(first).toContain('corte 2026-12-06');
     expect(first).toContain('Semana: 2 frente a 3');
@@ -123,7 +156,7 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(weeklySummary).toContain('📌 Revisar display');
     expect(weeklySummary).not.toContain('Revisar exhibición');
     expect(weeklySummary).not.toContain('30/11/2026');
-    expect(weeklySummary).toContain('Detalle: /report y luego 1 detalle');
+    expect(weeklySummary).toContain('abre /report y toca Ver detalle');
     expect(weeklySummary.length).toBeLessThan(first.length);
 
     modelReply = '["inventado"]';
@@ -145,7 +178,7 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(dailySummary).toContain('Hoy: 2 prendas registradas');
     expect(dailySummary).toContain('History: sin registros');
     expect(dailySummary).not.toContain('Prendas: A VESTIDO');
-    expect(dailySummary).toContain('Detalle: /report y luego 0 detalle');
+    expect(dailySummary).toContain('abre /report y toca Ver detalle');
     expect(axios.get).toHaveBeenCalledTimes(1);
 
     expect(await requestReport('0 actualizar')).toContain('Hoy: 2 prendas registradas');
@@ -173,7 +206,7 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(monthlySummary).toContain('Prendas: 2 vs 2');
     expect(monthlySummary).toContain('📌 Revisar en History el código S');
     expect(monthlySummary).not.toContain('Tallas:');
-    expect(monthlySummary).toContain('Detalle: /report y luego 3 detalle');
+    expect(monthlySummary).toContain('abre /report y toca Ver detalle');
     const previousMonth = await requestReport('4 detalle');
     expect(previousMonth).toContain('Reporte mensual · mes cerrado');
     expect(previousMonth).toContain('Mes completo: 5 frente a 1 · comparación parcial');
@@ -195,7 +228,7 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     const quarterlySummary = await requestReport('5');
     expect(quarterlySummary).toContain('Proveedor identificado en 6/8 prendas');
     expect(quarterlySummary).not.toContain('Evolución por mes');
-    expect(quarterlySummary).toContain('Detalle: /report y luego 5 detalle');
+    expect(quarterlySummary).toContain('abre /report y toca Ver detalle');
     const previousQuarter = await requestReport('6 detalle');
     expect(previousQuarter).toContain('Reporte trimestral · trimestre cerrado');
     expect(previousQuarter).toContain('01/07/2026–30/09/2026 vs 01/04/2026–30/06/2026');
@@ -215,7 +248,7 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(annualSummary).toContain('8 prendas registradas');
     expect(annualSummary).toContain('Sin datos de 2025 para comparar');
     expect(annualSummary).not.toContain('Evolución por mes');
-    expect(annualSummary).toContain('Detalle: /report y luego 7 detalle');
+    expect(annualSummary).toContain('abre /report y toca Ver detalle');
     const lastYear = await requestReport('8 detalle');
     expect(lastYear).toContain('Reporte anual · 2025 cerrado');
     expect(lastYear).toContain('Movimiento registrado: sin registros · 01/01/2025–31/12/2025');

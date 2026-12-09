@@ -232,7 +232,7 @@ async function processNextJob() {
                 const { generate, label, type, closed } = commercial;
                 try {
                     const reportText = await generate({ cut, refresh, closed, detail });
-                    const message = detail ? reportText : `${reportText}\n\nDetalle: /report y luego ${period} detalle.`;
+                    const message = detail ? reportText : `${reportText}\n\nPara ver el desglose, abre /report y toca Ver detalle.`;
                     await sendTelegramMessage(chatId, message, token);
                     completed = true;
                 } catch (error) {
