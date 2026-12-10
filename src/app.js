@@ -44,6 +44,9 @@ const { sendErrorNotice, flushErrorNotices, failureReason } = require('./api/err
 const noActiveCommandMessage = '⚠️ Todavía no has iniciado un comando. Envíame uno para que pueda ayudarte.';
 
 async function noActiveCommandReply(message) {
+    if (/^\d+(?:-\d+)?$/.test(message.text?.trim() || '')) {
+        return '⚠️ Parece un código de producto. Usa /consulta_codigo para consultarlo o /deposito para ver su ubicación.';
+    }
     const suggestion = await suggestCommand(message);
     return suggestion
         ? `⚠️ Todavía no has iniciado un comando. Por tu mensaje, prueba con ${suggestion}.`

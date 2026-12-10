@@ -67,7 +67,15 @@ test.each([
   expect(modelCalls()).toHaveLength(0);
 });
 
-test.each(['100', 'Llegué a la tienda y compré bolsas', ''])('mantiene el aviso ante una intención incierta (%s)', async message => {
+test.each(['9999', '8888-2', '55', '1'])('sugiere una consulta para el código %s', async code => {
+  expect(await send(code)).toBe(200);
+  expect(sent.at(-1).text).toContain('/consulta_codigo para consultarlo o /deposito para ver su ubicación.');
+  expect(session().state).toBeUndefined();
+  expect(enqueueJob).not.toHaveBeenCalled();
+  expect(modelCalls()).toHaveLength(0);
+});
+
+test.each(['$100', 'Llegué a la tienda y compré bolsas', ''])('mantiene el aviso ante una intención incierta (%s)', async message => {
   await (message ? send(message) : photo());
   expect(sent.at(-1).text).toBe('⚠️ Todavía no has iniciado un comando. Envíame uno para que pueda ayudarte.');
   expect(modelCalls()).toHaveLength(0);

@@ -8,7 +8,7 @@ const commands = {
   '/solicitar_reembolso': 'Pedir el reembolso de un gasto.',
   '/report': 'Consultar un reporte de ventas.',
   '/consulta_codigo': 'Buscar un producto por su código.',
-  '/deposito': 'Consultar existencias de un producto en el depósito.',
+  '/deposito': 'Consultar ubicación o existencias de un producto en el depósito.',
   '/confirmar_cupon': 'Canjear o confirmar un cupón.',
   '/outfit': 'Armar un conjunto de ropa.',
 };
