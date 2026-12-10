@@ -1,6 +1,7 @@
 process.env.PORT = '8000';
 process.env.TELEGRAM_TOKEN = '123456:test';
 process.env.TELEGRAM_TOKEN_SEPTIMODIABOUTIQUE_BOT = '123456:test';
+process.env.GEMINI_API_KEY = 'test';
 jest.mock('axios', () => ({ default: { post: jest.fn() } }));
 jest.mock('../../src/api/reimbursement', () => ({ ...jest.requireActual('../../src/api/reimbursement'), getEmployees: jest.fn(), getOptions: jest.fn(), downloadPhoto: jest.fn(), uploadReceipt: jest.fn(), extractReceipt: jest.fn(), appendReimbursement: jest.fn() }));
 jest.mock('../../src/api/firebase', () => ({ getReminders: jest.fn() }));
@@ -17,6 +18,7 @@ let sequence;
 let sent;
 const session = (user = 1) => sessionFor('123456', -100, user);
 const flush = () => new Promise(resolve => setImmediate(resolve));
+const modelCalls = () => axios.post.mock.calls.filter(([url]) => url.endsWith(':generateContent'));
 async function send(text, user = 1, extra = {}) {
   const body = { update_id: ++sequence, message: { message_id: ++sequence, from: { id: user }, chat: { id: -100, type: 'supergroup' }, text, ...extra } };
   return dispatch(body);
@@ -52,6 +54,50 @@ beforeEach(() => {
   reimbursement.downloadPhoto.mockResolvedValue(Buffer.from('image'));
   reimbursement.uploadReceipt.mockResolvedValue('https://private/receipt');
   reimbursement.extractReceipt.mockResolvedValue({ date: '01/01/2026', amount: 1, currency: 'USD', reason: 'Taxi' });
+});
+
+test.each([
+  ['Llegué a la tienda', '/marcar'],
+  ['Compré bolsas', '/gasto'],
+])('sugiere un comando para «%s» sin iniciarlo', async (message, command) => {
+  expect(await send(message)).toBe(200);
+  expect(sent.at(-1).text).toContain(`prueba con ${command}.`);
+  expect(session().state).toBeUndefined();
+  expect(enqueueJob).not.toHaveBeenCalled();
+  expect(modelCalls()).toHaveLength(0);
+});
+
+test.each(['100', 'Llegué a la tienda y compré bolsas', ''])('mantiene el aviso ante una intención incierta (%s)', async message => {
+  await (message ? send(message) : photo());
+  expect(sent.at(-1).text).toBe('⚠️ Todavía no has iniciado un comando. Envíame uno para que pueda ayudarte.');
+  expect(modelCalls()).toHaveLength(0);
+});
+
+test('sugiere un comando permitido devuelto por Gemini', async () => {
+  axios.post.mockResolvedValueOnce({ data: { candidates: [{ content: { parts: [{ text: '/report' }] } }] } });
+  await send('¿Cómo van las ventas de esta semana?');
+  expect(modelCalls()).toHaveLength(1);
+  expect(sent.at(-1).text).toContain('prueba con /report.');
+  expect(session().state).toBeUndefined();
+});
+
+test('rechaza comandos que Gemini devuelve fuera de la lista', async () => {
+  axios.post.mockResolvedValueOnce({ data: { candidates: [{ content: { parts: [{ text: '/inventado' }] } }] } });
+  await send('¿Me puedes ayudar?');
+  expect(sent.at(-1).text).toBe('⚠️ Todavía no has iniciado un comando. Envíame uno para que pueda ayudarte.');
+});
+
+test('usa el aviso si Gemini no responde', async () => {
+  axios.post.mockRejectedValueOnce(new Error('timeout'));
+  await send('¿Me puedes ayudar?');
+  expect(sent.at(-1).text).toBe('⚠️ Todavía no has iniciado un comando. Envíame uno para que pueda ayudarte.');
+});
+
+test('el flujo activo tiene prioridad sobre la sugerencia', async () => {
+  await send('/consulta_codigo');
+  await send('Compré bolsas');
+  expect(sent.some(message => message.text.includes('prueba con'))).toBe(false);
+  expect(modelCalls()).toHaveLength(0);
 });
 
 test('reembolso acepta comprobante sin responder explícitamente cuando es la única operación compatible', async () => {

@@ -37,9 +37,18 @@ app.use(express.json());
 const { BOT_TOKENS } = require('./config');
 const { conversationContext, sessionFor, operationForCommand, stateView, newOperation, logEvent, errorDetails, attendanceFor, recoverConversation, rememberUpdate, serial } = require('./conversations');
 const { routeInput } = require('./routing');
+const { suggestCommand } = require('./commandSuggestions');
 const axios = require('axios').default;
 const { processCommandQueue } = require('./queue');
 const { sendErrorNotice, flushErrorNotices, failureReason } = require('./api/errorNotices');
+const noActiveCommandMessage = '⚠️ Todavía no has iniciado un comando. Envíame uno para que pueda ayudarte.';
+
+async function noActiveCommandReply(message) {
+    const suggestion = await suggestCommand(message);
+    return suggestion
+        ? `⚠️ Todavía no has iniciado un comando. Por tu mensaje, prueba con ${suggestion}.`
+        : noActiveCommandMessage;
+}
 
 async function telegramUpdate(req) {
     const callback = req.body.callback_query;
@@ -111,7 +120,7 @@ async function telegramUpdate(req) {
                             ? `⚠️ Responde directamente a la pregunta vigente de tu operación: ${pending.map(item => item.command).join(', ')}.`
                             : session.owner.operations.some(item => item.state?.state === 'PROCESSING_REIMBURSEMENT')
                                 ? '⏳ Tu comprobante sigue en proceso. No necesitas repetirlo.'
-                                : '⚠️ Sin operación activa. Inicia el comando que necesitas.';
+                                : await noActiveCommandReply(message);
                     await notify(text);
                     return;
                 }
@@ -182,7 +191,7 @@ async function telegramUpdate(req) {
                 commands.find(command => command.canHandle(baseCommand, session.state));
             if (!handler) {
                 logEvent('input_rejected', { reason: 'no_matching_flow' });
-                if (!callback && !isCommand) await notify('⚠️ Sin operación activa. Inicia el comando que necesitas.');
+                if (!callback && !isCommand) await notify(await noActiveCommandReply(message));
                 return;
             }
             if (isCommand) {
