@@ -675,7 +675,7 @@ test('fallo tardío de comprobante restaura su pregunta y conserva otro hilo', a
   fail(new Error('synthetic download failure'));
   await flush();
   expect(receipt.state.state).toBe('WAITING_REIMBURSEMENT_PHOTO');
-  expect(receipt.prompt.text).toBe('Adjunta una foto del comprobante del pago que deseas reembolsar.');
+  expect(receipt.prompt.text).toContain('Adjunta una foto del comprobante del pago que deseas reembolsar.');
   const retryPrompt = receipt.prompt;
   await send('/solicitar_reembolso');
   expect(session().prompt).toBe(retryPrompt);
@@ -746,7 +746,7 @@ test('reembolso distingue espera y éxito sin solicitar reply sobre avisos', asy
   const progress = sent.find(message => message.text.startsWith('⏳ Comprobante recibido'));
   expect(progress).toBeDefined();
   expect(progress.reply_markup).toBeUndefined();
-  expect(session().prompt.values).toEqual(['Ana']);
+  expect(session().prompt.values).toEqual(['Ana', '❌ Cancelar']);
   await click(0);
   await flush();
   expect(session().state).toBeUndefined();

@@ -14,7 +14,7 @@ let sequence;
 let sent;
 const session = (user = 1) => sessionFor('123456', -100, user);
 const last = () => sent[sent.length - 1];
-const options = () => session().prompt.values;
+const expectOptions = (...labels) => expect(session().prompt.values).toEqual([...labels, '❌ Cancelar']);
 
 async function dispatch(body) {
   const count = sent.length;
@@ -53,24 +53,24 @@ beforeEach(() => {
 
 test('partes pendientes, un mensaje por paso, reply vigente y cola sin opcionales', async () => {
   await send('/outfit');
-  expect(options()).toEqual(['Prenda completa', 'Parte superior', 'Parte inferior', 'Calzado']);
+  expectOptions('Prenda completa', 'Parte superior', 'Parte inferior', 'Calzado');
   await click('Parte inferior');
   expect(last().reply_markup).toEqual({ force_reply: true, selective: true });
   const oldPrompt = session().prompt.messageId;
   await send('9167');
-  expect(options()).toEqual(['Parte superior', 'Calzado']);
+  expectOptions('Parte superior', 'Calzado');
   expect(last().text).toContain('9167');
-  expect(last().reply_markup.inline_keyboard).toHaveLength(2);
+  expect(last().reply_markup.inline_keyboard).toHaveLength(3);
   await click('Parte superior');
   await send('9013', oldPrompt);
   expect(last().text).toContain('Responde directamente');
   await send('9013');
-  expect(options()).toEqual(['Calzado']);
+  expectOptions('Calzado');
   await click('Calzado');
   await send('7054');
-  expect(options()).toEqual(['Sí', 'No']);
+  expectOptions('Sí', 'No');
   await click('No');
-  expect(options()).toEqual(['Sí', 'No']);
+  expectOptions('Sí', 'No');
   await click('No');
   expect(session().state).toBeUndefined();
   expect(session().prompt).toBeUndefined();
@@ -87,17 +87,17 @@ test('calzado primero, prenda completa, opcionales y estilo', async () => {
   await send('/outfit');
   await click('Calzado');
   await send('7054');
-  expect(options()).toEqual(['Prenda completa', 'Parte superior', 'Parte inferior']);
+  expectOptions('Prenda completa', 'Parte superior', 'Parte inferior');
   await click('Prenda completa');
   await send('1000');
   await click('Sí');
-  expect(options()).toEqual(['Capa exterior', 'Accesorios', 'Accesorio de cabeza', 'Listo']);
+  expectOptions('Capa exterior', 'Accesorios', 'Accesorio de cabeza', 'Listo');
   await click('Accesorios');
   await send('2000');
-  expect(options()).toEqual(['Capa exterior', 'Accesorio de cabeza', 'Listo']);
+  expectOptions('Capa exterior', 'Accesorio de cabeza', 'Listo');
   await click('Capa exterior');
   await send('skip');
-  expect(options()).toEqual(['Accesorio de cabeza', 'Listo']);
+  expectOptions('Accesorio de cabeza', 'Listo');
   await click('Listo');
   await click('Sí');
   await send('Casual; Sin bolso');
@@ -114,8 +114,21 @@ test('no permite omitir códigos obligatorios ni reutilizar partes guardadas', a
   expect(session().state.outfit.pieces).toEqual({});
   expect(last().reply_markup.force_reply).toBe(true);
   await send('1000');
-  expect(options()).toEqual(['Calzado']);
+  expectOptions('Calzado');
   await send('Prenda completa');
-  expect(options()).toEqual(['Calzado']);
+  expectOptions('Calzado');
   expect(enqueueJob).not.toHaveBeenCalled();
+});
+
+test('cancela mientras espera el código y permite empezar de nuevo', async () => {
+  await send('/outfit');
+  await click('Parte inferior');
+  expect(last().text).toContain('/cancelar');
+  await send('/cancelar', null);
+  expect(last().text).toContain('Operación cancelada');
+  expect(session().state).toBeUndefined();
+  expect(session().prompt).toBeUndefined();
+  expect(enqueueJob).not.toHaveBeenCalled();
+  await send('/outfit');
+  expectOptions('Prenda completa', 'Parte superior', 'Parte inferior', 'Calzado');
 });

@@ -246,7 +246,7 @@ test('texto compatible con dos consultas solicita elección y preserva ambos hil
   expect(enqueueJob).toHaveBeenCalledWith(expect.objectContaining({ jobType: 'deposito_lookup', code: '8649' }));
 });
 
-test.each([true, false])('cancelar cupón (reply=%s) preserva otros hilos propios y ajenos', async explicit => {
+test('cancelar con varios hilos pide elegir y respeta la pregunta indicada', async () => {
   await send('/confirmar_cupon');
   const coupon = session();
   const couponPrompt = coupon.prompt;
@@ -256,7 +256,14 @@ test.each([true, false])('cancelar cupón (reply=%s) preserva otros hilos propio
   await send('/confirmar_cupon', 2);
   const otherCoupon = session(2);
   const otherPrompt = otherCoupon.prompt;
-  await send('/cancelar', 1, explicit ? { reply_to_message: { message_id: couponPrompt.messageId } } : {});
+  await send('/cancelar');
+  expect(sent.at(-1).text).toContain('Responde con /cancelar');
+  expect(coupon.prompt).toBe(couponPrompt);
+  expect(reimbursementOperation.prompt).toBe(receiptPrompt);
+  await send('/cancelar', 1, { reply_to_message: { message_id: otherPrompt.messageId } });
+  expect(coupon.prompt).toBe(couponPrompt);
+  expect(otherCoupon.prompt).toBe(otherPrompt);
+  await send('/cancelar', 1, { reply_to_message: { message_id: couponPrompt.messageId } });
   expect(coupon.state).toBeUndefined();
   expect(reimbursementOperation.prompt).toBe(receiptPrompt);
   expect(reimbursementOperation.state.state).toBe('WAITING_REIMBURSEMENT_PHOTO');
@@ -264,6 +271,62 @@ test.each([true, false])('cancelar cupón (reply=%s) preserva otros hilos propio
   expect(otherCoupon.state.state).toBe('COUPON_CODE');
   await photo(1, { reply_to_message: { message_id: receiptPrompt.messageId } });
   expect(reimbursement.downloadPhoto).toHaveBeenCalledTimes(1);
+});
+
+test('botón Cancelar solo cierra su hilo y desactiva sus opciones', async () => {
+  await send('/marcar');
+  await click(session().prompt);
+  const attendance = session();
+  const prompt = attendance.prompt;
+  await send('/report');
+  const report = session();
+  const cancelIndex = prompt.values.indexOf('❌ Cancelar');
+  expect(cancelIndex).toBeGreaterThanOrEqual(0);
+  await click(prompt, cancelIndex, 2);
+  expect(attendance.prompt).toBe(prompt);
+  await click(prompt, cancelIndex);
+  expect(attendance.state).toBeUndefined();
+  expect(attendance.prompt).toBeUndefined();
+  expect(report.prompt.values).toContain('❌ Cancelar');
+  expect(axios.post).toHaveBeenCalledWith(expect.stringContaining('/editMessageReplyMarkup'), expect.objectContaining({
+    message_id: prompt.messageId, reply_markup: { inline_keyboard: [] }
+  }), expect.anything());
+  await click(prompt, 0);
+  expect(enqueueJob).not.toHaveBeenCalled();
+});
+
+test('cancelar durante la extracción evita el registro aunque llegue el resultado', async () => {
+  let finishExtraction;
+  reimbursement.extractReceipt.mockImplementationOnce(() => new Promise(resolve => { finishExtraction = resolve; }));
+  await send('/solicitar_reembolso');
+  await photo();
+  await click(session().prompt);
+  const receipt = session();
+  const reading = sent.at(-1);
+  expect(reading.text).toContain('/cancelar');
+  await send('/gasto');
+  const expense = session();
+  const expensePrompt = expense.prompt;
+  await send('/cancelar', 1, { reply_to_message: { message_id: reading.message_id } });
+  expect(receipt.state).toBeUndefined();
+  expect(expense.prompt).toBe(expensePrompt);
+  finishExtraction({ date: '01/01/2026', amount: 1, currency: 'USD', reason: 'Taxi' });
+  await flush();
+  expect(reimbursement.appendReimbursement).not.toHaveBeenCalled();
+});
+
+test('cancelar durante la escritura informa que el reembolso se está registrando', async () => {
+  let finishSave;
+  reimbursement.appendReimbursement.mockImplementationOnce(() => new Promise(resolve => { finishSave = resolve; }));
+  await send('/solicitar_reembolso');
+  await photo();
+  await click(session().prompt);
+  await send('/cancelar');
+  expect(sent.at(-1).text).toContain('ya se está registrando');
+  finishSave();
+  await flush();
+  expect(session().state).toBeUndefined();
+  expect(reimbursement.appendReimbursement).toHaveBeenCalledTimes(1);
 });
 
 test('aviso de error tardío no reemplaza pregunta de empleada tras reintentar foto', async () => {
@@ -287,7 +350,7 @@ test('aviso de error tardío no reemplaza pregunta de empleada tras reintentar f
   const employeeState = operation.state;
   const employeePrompt = operation.prompt;
   expect(employeeState.state).toBe('WAITING_REIMBURSEMENT_EMPLOYEE');
-  expect(employeePrompt.values).toEqual(['Ana', 'Maryory']);
+  expect(employeePrompt.values).toEqual(['Ana', 'Maryory', '❌ Cancelar']);
   const sentCount = sent.length;
   finishNotice();
   await flush();

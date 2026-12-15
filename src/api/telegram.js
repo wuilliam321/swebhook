@@ -1,4 +1,4 @@
-const { conversationContext, promptFor, logEvent, errorDetails } = require('../conversations');
+const { conversationContext, promptFor, logEvent, errorDetails, CANCEL_BUTTON } = require('../conversations');
 const axios = require('axios').default;
 const { TELEGRAM_TOKEN, MOCK_TELEGRAM, PHONE_ID, GRAPH_API_TOKEN } = require('../config');
 const { escapeMarkdownV2 } = require('../utils');
@@ -26,11 +26,16 @@ async function sendConversationMessage(chatId, message, keyboard, token, remove 
     if (context?.keyboardRemoval) await context.keyboardRemoval;
     const active = context && context.session.operationId === context.operationId;
     if (expectsResponse && active && !context.reuseMessageId) await updateTelegramPrompt(chatId, context.session.prompt, token);
-    const prompt = expectsResponse && !remove && active ? promptFor(keyboard) : null;
-    if (prompt) prompt.text = message;
+    const inlineKeyboard = keyboard && !keyboard.some(row => row.includes(CANCEL_BUTTON))
+        ? [...keyboard, [CANCEL_BUTTON]] : keyboard;
+    const prompt = expectsResponse && !remove && active ? promptFor(inlineKeyboard) : null;
+    if (prompt) {
+        if (!keyboard && !message.includes('/cancelar')) message += '\n/cancelar para salir.';
+        prompt.text = message;
+    }
     const payload = { chat_id: chatId, text: escapeMarkdownV2(message), parse_mode: 'MarkdownV2' };
     if (prompt && keyboard) {
-        payload.reply_markup = { inline_keyboard: keyboard.map(row => row.map(text => ({
+        payload.reply_markup = { inline_keyboard: prompt.keyboard.map(row => row.map(text => ({
             text, callback_data: `flow:${prompt.id}:${prompt.values.indexOf(text)}`
         }))) };
     } else if (prompt) {

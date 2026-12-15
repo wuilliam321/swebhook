@@ -49,6 +49,7 @@ async function advance(chatId, state, chatStates) {
         return;
     }
     state.state = processing;
+    state.saving = true;
     markEffect('background');
     saveReimbursement(chatId, state, chatStates).catch(() => console.error(JSON.stringify({ event: 'reimbursement_notification_failed' })));
 }
@@ -72,33 +73,41 @@ async function saveReimbursement(chatId, state, chatStates) {
 
 async function processPhoto(chatId, fileId, caption, botToken, chatStates) {
     let state;
+    const context = conversationContext.getStore();
+    const inConversation = work => context ? serial(context.session, work) : work();
     const pendingState = chatStates[chatId];
     try {
         const image = await downloadPhoto(fileId, botToken);
+        if (chatStates[chatId] !== pendingState) return;
         const { reasons, accounts, employees } = await getOptions();
         if (!reasons.length) throw new Error('No hay motivos en Cuentas!E:E');
         if (!employees.length) throw new Error('No hay empleadas en Cuentas!M:M');
         const account = canonical('BS Pago Movil', accounts);
         if (!account) throw new Error('BS Pago Movil no existe en Cuentas!K:K');
-        const imageUrl = await uploadReceipt(image);
         if (chatStates[chatId] !== pendingState) return;
-        state = { state: processing, draft: { account }, reasons, employees, imageUrl, botToken, extractionPending: true, employeeReady: false };
-        chatStates[chatId] = state;
-        await advance(chatId, state, chatStates);
+        const imageUrl = await uploadReceipt(image);
+        await inConversation(async () => {
+            if (chatStates[chatId] !== pendingState) return;
+            state = { state: processing, draft: { account }, reasons, employees, imageUrl, botToken, extractionPending: true, employeeReady: false };
+            chatStates[chatId] = state;
+            await advance(chatId, state, chatStates);
+        });
+        if (!state || chatStates[chatId] !== state) return;
         const draft = await extractReceipt(image, caption, reasons);
-        if (chatStates[chatId] !== state) return;
-        Object.assign(state.draft, draft);
-        state.extractionPending = false;
-        if (state.employeeReady) await advance(chatId, state, chatStates);
+        await inConversation(async () => {
+            if (chatStates[chatId] !== state) return;
+            Object.assign(state.draft, draft);
+            state.extractionPending = false;
+            if (state.employeeReady) await advance(chatId, state, chatStates);
+        });
     } catch (error) {
         if (chatStates[chatId] !== (state || pendingState)) return;
         const retryState = { state: waitingPhoto, botToken };
         chatStates[chatId] = retryState;
-        const context = conversationContext.getStore();
         if (context && context.session.operationId === context.operationId) context.session.prompt = context.inputPrompt;
         logEvent('reimbursement_processing_failed', errorDetails(error));
         await sendErrorNotice(chatId, `No pude procesar el comprobante: ${failureReason(error)}. No se registró una solicitud de reembolso. Vuelve a enviar /solicitar_reembolso y adjunta la foto.`, botToken);
-        await serial(conversationContext.getStore().session, async () => {
+        await inConversation(async () => {
             if (chatStates[chatId] !== retryState || retryState.state !== waitingPhoto) return;
             await sendTelegramMessage(chatId, 'Adjunta una foto del comprobante del pago que deseas reembolsar.', botToken);
         });
@@ -126,8 +135,9 @@ module.exports = {
                 await sendTelegramMessage(chatId, '⚠️ Adjunta una foto del comprobante.', token);
                 return;
             }
-            await sendTelegramNotice(chatId, '⏳ Comprobante recibido. Estoy procesando la solicitud.', token);
+            const notice = await sendTelegramNotice(chatId, '⏳ Comprobante recibido. Estoy procesando la solicitud.\nPuedes responder a este mensaje con /cancelar.', token);
             current.state = processing;
+            current.cancelReplyMessageId = notice?.messageId;
             markEffect('background');
             processPhoto(chatId, photo.file_id, req.body.message.caption, token, chatStates)
                 .catch(() => console.error(JSON.stringify({ event: 'reimbursement_notification_failed' })));
@@ -162,10 +172,13 @@ module.exports = {
                 await sendTelegramMessage(chatId, '⚠️ Selecciona una empleada(o) de la lista.', token);
                 return;
             }
-            await removeTelegramKeyboard(chatId, '⏳ Registrando solicitud.', token);
+            const notice = await removeTelegramKeyboard(chatId, current.extractionPending
+                ? '⏳ Estoy leyendo el comprobante. Puedes responder a este mensaje con /cancelar.'
+                : '⏳ Procesando solicitud.', token);
             if (chatStates[chatId] !== current) return;
             current.draft.employee = employee;
             current.state = processing;
+            current.cancelReplyMessageId = notice?.messageId;
             current.employeeReady = true;
         }
         await advance(chatId, current, chatStates);

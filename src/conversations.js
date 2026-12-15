@@ -6,6 +6,7 @@ const sessions = new Map();
 const updates = new Map();
 const UPDATE_TTL = 60 * 60 * 1000;
 const UPDATE_LIMIT = 10000;
+const CANCEL_BUTTON = '❌ Cancelar';
 
 function logEvent(event, extra = {}) {
   const context = conversationContext.getStore();
@@ -169,4 +170,5 @@ async function serial(session, work) {
 }
 
 module.exports = { conversationContext, sessions, updates, sessionFor, operationForCommand, stateView, newOperation,
-  rememberAttendance, attendanceFor, updateAttendance, promptFor, logEvent, errorDetails, recoverConversation, markEffect, rememberUpdate, serial };
+  rememberAttendance, attendanceFor, updateAttendance, promptFor, logEvent, errorDetails, recoverConversation, markEffect, rememberUpdate, serial,
+  CANCEL_BUTTON };

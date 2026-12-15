@@ -1,27 +1,21 @@
 const { sendTelegramMessage, sendTelegramKeyboard, removeTelegramKeyboard } = require('../api/telegram');
 const { lookupCoupon, redeemCoupon } = require('../api/coupons');
 const { CouponError, normalizeCode, normalizePhone, couponSummary } = require('../coupons');
-const { logEvent, errorDetails } = require('../conversations');
+const { logEvent, errorDetails, CANCEL_BUTTON } = require('../conversations');
 
-const CANCEL = '❌ Cancelar';
 const CONFIRM = '✅ Usar cupón';
 const states = ['COUPON_CODE', 'COUPON_PHONE', 'COUPON_CONFIRM'];
 
 async function confirm(context, coupon) {
   context.chatStates[context.chatId] = { state: 'COUPON_CONFIRM', coupon };
   await sendTelegramKeyboard(context.chatId,
-    `${couponSummary(coupon)}\n\n¿Seguro que deseas usarlo?`, [[CONFIRM], [CANCEL]], context.botToken);
+    `${couponSummary(coupon)}\n\n¿Seguro que deseas usarlo?`, [[CONFIRM], [CANCEL_BUTTON]], context.botToken);
 }
 
 module.exports = {
   canHandle: (command, state) => command === '/confirmar_cupon' || states.includes(state?.state),
   execute: async context => {
     const { chatId, userCommand, botToken, chatStates, req } = context;
-    if (userCommand === '/cancelar' || userCommand === CANCEL) {
-      delete chatStates[chatId];
-      await removeTelegramKeyboard(chatId, '✅ Operación cancelada. No se canjeó ningún cupón.', botToken);
-      return;
-    }
     if (userCommand === '/confirmar_cupon') {
       chatStates[chatId] = { state: 'COUPON_CODE' };
       await sendTelegramMessage(chatId, 'Introduce el código del cupón, con o sin SDB-.\nPuedes cancelar con /cancelar.', botToken);

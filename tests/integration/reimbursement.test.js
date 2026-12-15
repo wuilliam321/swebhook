@@ -130,7 +130,7 @@ test('registra comprobante, datos extraídos y URL en Reembolsos; confirma al us
         [{ sheetId: 1459055439, rowIndex: 1, columnIndex: 11 }, { stringValue: 'Rosario' }]
     ]);
     expect(chatStates[chatId]).toBeUndefined();
-    expect(removeTelegramKeyboard).toHaveBeenCalledWith(chatId, '⏳ Registrando solicitud.', 'telegram-token');
+    expect(removeTelegramKeyboard).toHaveBeenCalledWith(chatId, expect.stringContaining('/cancelar'), 'telegram-token');
     expect(removeTelegramKeyboard.mock.invocationCallOrder[0]).toBeLessThan(axios.post.mock.invocationCallOrder.at(-1));
     expect(sendTelegramNotice).toHaveBeenCalledWith(chatId, expect.stringContaining('a la brevedad posible'), 'telegram-token');
 

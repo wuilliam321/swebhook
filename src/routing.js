@@ -7,15 +7,19 @@ function acceptsInput(operation, message) {
   return !operation.prompt.values || operation.prompt.values.includes(message.text);
 }
 
-function routeInput(session, message, callback) {
+function routeInput(session, message, callback, cancelling = false) {
   const operations = session.owner.operations;
   const messageId = callback ? message.message_id : message.reply_to_message?.message_id;
-  if (messageId !== undefined) {
+  if (messageId !== undefined && !cancelling) {
     const matches = operations.filter(operation => operation.prompt?.messageId === messageId ||
       (callback && operation.attendances?.some(receipt => receipt.messageId === messageId)));
     return { operation: matches[0], reason: matches.length ? 'explicit_prompt' : 'foreign_or_stale_prompt', candidates: matches };
   }
-  const candidates = operations.filter(operation => acceptsInput(operation, message));
+  const candidates = cancelling
+    ? operations.filter(operation => operation.state &&
+      (messageId === undefined || operation.prompt?.messageId === messageId ||
+        (operation.state.state === 'PROCESSING_REIMBURSEMENT' && operation.state.cancelReplyMessageId === messageId)))
+    : operations.filter(operation => acceptsInput(operation, message));
   return { operation: candidates.length === 1 ? candidates[0] : undefined,
     reason: candidates.length > 1 ? 'ambiguous_input' : candidates.length ? 'expected_input' : 'no_compatible_operation', candidates };
 }

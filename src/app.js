@@ -11,6 +11,7 @@ const {
 } = require('./utils');
 const {
     updateTelegramPrompt,
+    sendTelegramNotice,
     sendFBMessage
 } = require('./api/telegram');
 const { generateRequest } = require('./api/inventory');
@@ -35,7 +36,7 @@ const app = express();
 app.use(express.json());
 
 const { BOT_TOKENS } = require('./config');
-const { conversationContext, sessionFor, operationForCommand, stateView, newOperation, logEvent, errorDetails, attendanceFor, recoverConversation, rememberUpdate, serial } = require('./conversations');
+const { conversationContext, sessionFor, operationForCommand, stateView, newOperation, logEvent, errorDetails, attendanceFor, recoverConversation, rememberUpdate, serial, CANCEL_BUTTON } = require('./conversations');
 const { routeInput } = require('./routing');
 const { suggestCommand } = require('./commandSuggestions');
 const axios = require('axios').default;
@@ -51,6 +52,21 @@ async function noActiveCommandReply(message) {
     return suggestion
         ? `⚠️ Todavía no has iniciado un comando. Por tu mensaje, prueba con ${suggestion}.`
         : noActiveCommandMessage;
+}
+
+async function cancelOperation(session, chatId, token) {
+    const prompt = session.prompt;
+    const confirmation = session.command === '/confirmar_cupon'
+        ? '✅ Operación cancelada. No se canjeó ningún cupón.'
+        : `✅ Operación cancelada (${session.command}).`;
+    const chatStates = stateView(session, session.operationId);
+    delete chatStates[chatId];
+    await updateTelegramPrompt(chatId, prompt, token);
+    try {
+        await sendTelegramNotice(chatId, confirmation, token);
+    } catch {
+        await sendErrorNotice(chatId, confirmation, token);
+    }
 }
 
 async function telegramUpdate(req) {
@@ -70,6 +86,7 @@ async function telegramUpdate(req) {
         let userCommand = message.text || '';
         const commandInput = !callback && userCommand.startsWith('/');
         const command = extractBaseCommand(userCommand);
+        const cancelling = commandInput && command === '/cancelar';
         const mentioned = extractBotName(userCommand);
         if (commandInput && mentioned && (!isValidBotName(mentioned) || getTokenForBot(mentioned) !== token)) return;
         const knownCommand = commandInput && commands.some(handler => handler.canHandle(command, undefined));
@@ -78,12 +95,7 @@ async function telegramUpdate(req) {
         if (knownCommand) {
             session = operationForCommand(session, command.split(/\s/)[0]);
         } else {
-            route = routeInput(session, message, callback);
-            if (command === '/cancelar' && !message.reply_to_message) {
-                const coupons = session.owner.operations.filter(operation => confirmarCupon.canHandle('', operation.state));
-                route = { operation: coupons.length === 1 ? coupons[0] : undefined,
-                    reason: coupons.length === 1 ? 'coupon_cancel' : 'no_compatible_operation', candidates: coupons };
-            }
+            route = routeInput(session, message, callback, cancelling);
             session = route.operation || session;
         }
         const stateBefore = session.state?.state;
@@ -108,9 +120,21 @@ async function telegramUpdate(req) {
                     }, { timeout: 15000 });
                 }
             };
-            if (commandInput && !knownCommand && command !== '/cancelar') {
+            if (commandInput && !knownCommand && !cancelling) {
                 logEvent('input_rejected', { reason: 'unknown_command' });
                 await notify('⚠️ Comando no reconocido. Revisa el nombre y vuelve a enviarlo. Tus operaciones pendientes siguen disponibles.');
+                return;
+            }
+            if (cancelling) {
+                if (route.operation?.state?.saving) {
+                    await notify('⏳ El reembolso ya se está registrando y no se puede cancelar.');
+                } else if (route.operation) {
+                    await cancelOperation(session, message.chat.id, token);
+                } else if (route.candidates.length > 1 || message.reply_to_message) {
+                    await notify('⚠️ Responde con /cancelar a la pregunta vigente de la operación que quieres cancelar.');
+                } else {
+                    await notify('⚠️ No tienes operaciones pendientes para cancelar.');
+                }
                 return;
             }
             if (route) {
@@ -161,6 +185,11 @@ async function telegramUpdate(req) {
                     return;
                 }
                 userCommand = prompt.values[index];
+                if (userCommand === CANCEL_BUTTON) {
+                    await notify('');
+                    await cancelOperation(session, message.chat.id, token);
+                    return;
+                }
                 const attendance = marcar.canHandle('', session.state);
                 const state = session.state;
                 const finalAnswer = attendance && (
@@ -182,6 +211,10 @@ async function telegramUpdate(req) {
                 }
                 session.prompt = undefined;
             }
+            if (!callback && userCommand === CANCEL_BUTTON && session.prompt?.values?.includes(CANCEL_BUTTON)) {
+                await cancelOperation(session, message.chat.id, token);
+                return;
+            }
             const isCommand = userCommand.startsWith('/');
             const mentionedBot = extractBotName(userCommand);
             if (isCommand && mentionedBot && (!isValidBotName(mentionedBot) || getTokenForBot(mentionedBot) !== token)) {
@@ -189,8 +222,7 @@ async function telegramUpdate(req) {
                 return;
             }
             const baseCommand = extractBaseCommand(userCommand);
-            const cancellingCoupon = baseCommand === '/cancelar' && confirmarCupon.canHandle('', session.state);
-            const handler = cancellingCoupon ? confirmarCupon : isCommand ? commands.find(command => command.canHandle(baseCommand, undefined)) :
+            const handler = isCommand ? commands.find(command => command.canHandle(baseCommand, undefined)) :
                 commands.find(command => command.canHandle(baseCommand, session.state));
             if (!handler) {
                 logEvent('input_rejected', { reason: 'no_matching_flow' });
