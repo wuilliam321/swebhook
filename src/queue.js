@@ -7,6 +7,7 @@ const { callSalesReportAPI, callOutfitGeneratorAPI, callProductLookupAPI, callDe
 const { callAsistenciaAPI } = require('./api/asistencia');
 const { sendAttendanceResult, sendTelegramMessage, sendOutfitPhoto, sendProductDetails, sendDepositoDetails } = require('./api/telegram');
 const { buildOutfitSummary, normalizeBase64Image } = require('./outfit'); // Assuming moved to src/outfit.js
+const { sendWeeklyViews } = require('./reports/weeklyViews');
 const { generateWeeklyReport } = require('./reports/weeklyDelivery');
 const { generateDailyReport } = require('./reports/daily');
 const { generateMonthlyReport } = require('./reports/monthly');
@@ -232,9 +233,13 @@ async function processNextJob() {
                 const { generate, label, type, closed } = commercial;
                 try {
                     const reportText = await generate({ cut, refresh, closed, detail });
-                    const coverage = `Corte de ventas: ${cut}. La captura muestra registros, el cierre por tienda requiere confirmación.`;
-                    const message = [reportText, coverage, detail ? '' : 'Para ver el desglose, abre /report y toca Ver detalle.'].filter(Boolean).join('\n\n');
-                    await sendTelegramMessage(chatId, message, token);
+                    if (type === 'weekly') {
+                        await sendWeeklyViews(currentJob, reportText, token);
+                    } else {
+                        const coverage = `Corte de ventas: ${cut}. La captura muestra registros, el cierre por tienda requiere confirmación.`;
+                        const message = [reportText, coverage, detail ? '' : 'Para ver el desglose, abre /report y toca Ver detalle.'].filter(Boolean).join('\n\n');
+                        await sendTelegramMessage(chatId, message, token);
+                    }
                     completed = true;
                 } catch (error) {
                     console.error(JSON.stringify({ event: `${type}_report_failed`, operationId: currentJob.operationId, ...errorDetails(error) }));

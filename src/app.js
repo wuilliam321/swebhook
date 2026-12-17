@@ -37,6 +37,7 @@ app.use(express.json());
 
 const { BOT_TOKENS } = require('./config');
 const { conversationContext, sessionFor, operationForCommand, stateView, newOperation, logEvent, errorDetails, attendanceFor, recoverConversation, rememberUpdate, serial, CANCEL_BUTTON } = require('./conversations');
+const { navigateWeekly } = require('./reports/weeklyViews');
 const { routeInput } = require('./routing');
 const { suggestCommand } = require('./commandSuggestions');
 const axios = require('axios').default;
@@ -120,6 +121,7 @@ async function telegramUpdate(req) {
                     }, { timeout: 15000 });
                 }
             };
+            if (callback?.data?.startsWith('week:')) return navigateWeekly(callback, token, notify);
             if (commandInput && !knownCommand && !cancelling) {
                 logEvent('input_rejected', { reason: 'unknown_command' });
                 await notify('⚠️ Comando no reconocido. Revisa el nombre y vuelve a enviarlo. Tus operaciones pendientes siguen disponibles.');

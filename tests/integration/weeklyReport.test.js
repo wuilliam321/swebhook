@@ -160,7 +160,22 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(weeklySummary).toContain('📌 Reponer en piso');
     expect(weeklySummary).not.toContain('Revisar display en History');
     expect(weeklySummary).not.toContain('30/11/2026');
-    expect(weeklySummary).toContain('abre /report y toca Ver detalle');
+    const weeklyMessage = axios.post.mock.calls.filter(([url]) => url.endsWith('/sendMessage')).at(-1)[1];
+    const button = weeklyMessage.reply_markup.inline_keyboard.flat().find(item => item.text === 'Sacar a piso');
+    const callback = { id: String(++sequence), from: { id: 1 }, data: button.callback_data,
+      message: { chat: { id: 10 }, message_id: sequence - 1, text: weeklySummary } };
+    const edits = () => axios.post.mock.calls.filter(([url]) => url.endsWith('/editMessageText'));
+    const before = edits().length;
+    await dispatch({ update_id: ++sequence, callback_query: { ...callback, from: { id: 2 } } });
+    await dispatch({ update_id: ++sequence, callback_query: { ...callback, message: { ...callback.message, message_id: -1 } } });
+    expect(edits()).toHaveLength(before);
+    await dispatch({ update_id: ++sequence, callback_query: callback });
+    const floor = edits().at(-1)[1];
+    expect(floor.text).toContain('Grupo G-A');
+    const history = floor.reply_markup.inline_keyboard.flat().find(item => item.text === 'History');
+    await dispatch({ update_id: ++sequence, callback_query: { ...callback, data: history.callback_data } });
+    expect(edits().at(-1)[1].text).toContain('History · 2026-12-06');
+    expect(axios.get).toHaveBeenCalledTimes(1);
     expect(weeklySummary.length).toBeLessThan(first.length);
 
     modelReply = '["inventado"]';

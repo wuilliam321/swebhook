@@ -21,7 +21,7 @@ async function updateTelegramPrompt(chatId, prompt, token, restore = false) {
     }
 }
 
-async function sendConversationMessage(chatId, message, keyboard, token, remove = false, editMessageId, expectsResponse = true) {
+async function sendConversationMessage(chatId, message, keyboard, token, remove = false, editMessageId, expectsResponse = true, reportKeyboard) {
     const context = conversationContext.getStore();
     if (context?.keyboardRemoval) await context.keyboardRemoval;
     const active = context && context.session.operationId === context.operationId;
@@ -34,7 +34,11 @@ async function sendConversationMessage(chatId, message, keyboard, token, remove 
         prompt.text = message;
     }
     const payload = { chat_id: chatId, text: escapeMarkdownV2(message), parse_mode: 'MarkdownV2' };
-    if (prompt && keyboard) {
+    if (reportKeyboard) {
+        payload.reply_markup = { inline_keyboard: reportKeyboard };
+        delete payload.parse_mode;
+        payload.text = message;
+    } else if (prompt && keyboard) {
         payload.reply_markup = { inline_keyboard: prompt.keyboard.map(row => row.map(text => ({
             text, callback_data: `flow:${prompt.id}:${prompt.values.indexOf(text)}`
         }))) };
@@ -51,7 +55,7 @@ async function sendConversationMessage(chatId, message, keyboard, token, remove 
     const method = messageId ? 'editMessageText' : 'sendMessage';
     if (messageId) {
         payload.message_id = messageId;
-        if (!keyboard) payload.reply_markup = { inline_keyboard: [] };
+        if (!keyboard && !reportKeyboard) payload.reply_markup = { inline_keyboard: [] };
     }
     if (MOCK_TELEGRAM) {
         if (prompt) prompt.messageId = messageId || context.messageId;
@@ -87,6 +91,10 @@ async function sendConversationMessage(chatId, message, keyboard, token, remove 
         logEvent('telegram_failed', { method, ...errorDetails(error) });
         throw Object.assign(new Error('No se pudo enviar la pregunta a Telegram', { cause: error }), { service: 'telegram' });
     }
+}
+
+async function sendReportPage(chatId, message, keyboard, token, messageId) {
+    return sendConversationMessage(chatId, message, null, token, false, messageId, false, keyboard);
 }
 
 async function sendTelegramMessage(chatId, message, token = TELEGRAM_TOKEN) {
@@ -375,6 +383,7 @@ const sendFBMessage = async (to, text) => {
 };
 
 module.exports = {
+    sendReportPage,
     sendAttendanceResult,
     updateTelegramPrompt,
     sendTelegramMessage,
