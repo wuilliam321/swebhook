@@ -73,6 +73,9 @@ async function dispatch(body) {
   expect(reply.code).toBe(200);
 }
 
+const reportButtons = () => axios.post.mock.calls.filter(([url]) => url.endsWith('/sendMessage')).at(-1)[1]
+  .reply_markup.inline_keyboard.flat().map(button => button.text);
+
 const reportPrompt = () => sessionFor('123456', 10, 1).prompt;
 
 async function tap(label, prompt = reportPrompt()) {
@@ -200,7 +203,9 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(dailySummary).toContain('History: sin registros');
     expect(dailySummary).toContain('Qué se movió: VESTIDOS (1)');
     expect(dailySummary).not.toContain('Prendas: A VESTIDO');
-    expect(dailySummary).toContain('abre /report y toca Ver detalle');
+    expect(dailySummary).toContain('Para la próxima apertura');
+    expect(dailySummary).toContain('grupo G-A');
+    expect(reportButtons()).toEqual(expect.arrayContaining(['Ventas', 'Grupos', 'Sacar a piso', 'Faltantes', 'Detalle']));
     expect(axios.get).toHaveBeenCalledTimes(1);
 
     expect(await requestReport('0 actualizar')).toContain('Hoy: 2 prendas registradas');

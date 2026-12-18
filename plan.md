@@ -72,6 +72,12 @@ Se reconstruyeron dos cortes en memoria con la captura del 15/12/2026 a las 10:0
 - Poder localizar los 19 grupos sin omisiones ni repeticiones. Probar paginación, captura renovada, fallo del modelo y longitud de mensajes. Cero consultas nuevas a Sheets por navegar.
 - Validar la lectura con el dueño en Telegram tras el despliegue solicitado. Medir si en 30 segundos identifica tienda, cambio, grupo, talla y acción. Después de probar el semanal, decidir qué adaptar al diario, mensual, trimestral y anual.
 
+## Rediseño por período · 18/12/2026
+
+Los botones usan vistas precalculadas de la misma captura y selección de IA. Navegar entre tiendas, páginas y detalle no consulta Sheets ni el modelo. Conservar hasta 16 reportes abiertos durante una hora, con acceso limitado al usuario, chat, bot y mensaje originales.
+
+- Diario. Mostrar directas, apartadas y devoluciones, diferencias contra cuatro días equivalentes por tienda y contexto semanal y mensual. En Grupos, Sacar a piso y Faltantes, cruzar los grupos movidos en el día con demanda de 30 días y saldo de la captura. Probar la próxima apertura y los cierres sin registros.
+
 ## Reglas de negocio y fuentes
 
 - El dueño solicita `/report` manualmente, después del cierre. El día se incluye completo. Fecha comercial en `America/Caracas`. Una tienda sin filas queda como «sin registros» hasta que exista confirmación de cierre. Marcar la fecha de la captura de inventario.

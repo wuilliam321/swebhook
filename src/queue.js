@@ -7,7 +7,7 @@ const { callSalesReportAPI, callOutfitGeneratorAPI, callProductLookupAPI, callDe
 const { callAsistenciaAPI } = require('./api/asistencia');
 const { sendAttendanceResult, sendTelegramMessage, sendOutfitPhoto, sendProductDetails, sendDepositoDetails } = require('./api/telegram');
 const { buildOutfitSummary, normalizeBase64Image } = require('./outfit'); // Assuming moved to src/outfit.js
-const { sendWeeklyViews } = require('./reports/weeklyViews');
+const { sendReportViews } = require('./reports/reportViews');
 const { generateWeeklyReport } = require('./reports/weeklyDelivery');
 const { generateDailyReport } = require('./reports/daily');
 const { generateMonthlyReport } = require('./reports/monthly');
@@ -232,9 +232,9 @@ async function processNextJob() {
             if (commercial) {
                 const { generate, label, type, closed } = commercial;
                 try {
-                    const reportText = await generate({ cut, refresh, closed, detail });
-                    if (type === 'weekly') {
-                        await sendWeeklyViews(currentJob, reportText, token);
+                    const reportText = await generate({ cut, refresh, closed, detail, interactive: true });
+                    if (reportText.views) {
+                        await sendReportViews(currentJob, reportText, token);
                     } else {
                         const coverage = `Corte de ventas: ${cut}. La captura muestra registros, el cierre por tienda requiere confirmación.`;
                         const message = [reportText, coverage, detail ? '' : 'Para ver el desglose, abre /report y toca Ver detalle.'].filter(Boolean).join('\n\n');
