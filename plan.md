@@ -82,6 +82,8 @@ Los botones usan vistas precalculadas de la misma captura y selección de IA. Na
 
 - Trimestral. Separar trimestre anterior e interanual por tienda. Mostrar cambios repetidos en dos meses completos, grupos y referencias ordenadas por meses con demanda. Comparar proveedores solo con referencias completas y períodos comparables.
 
+- Anual. Separar total del año y tramo común por tienda. Mostrar categorías líderes por mes, referencias, grupos y picos de ambos años con meses completos comparables. Sin año previo conservar el volumen registrado y evitar atribuir estacionalidad.
+
 ## Reglas de negocio y fuentes
 
 - El dueño solicita `/report` manualmente, después del cierre. El día se incluye completo. Fecha comercial en `America/Caracas`. Una tienda sin filas queda como «sin registros» hasta que exista confirmación de cierre. Marcar la fecha de la captura de inventario.

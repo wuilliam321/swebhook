@@ -286,7 +286,16 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(annualSummary).toContain('8 prendas registradas');
     expect(annualSummary).toContain('Sin datos de 2025 para comparar');
     expect(annualSummary).not.toContain('Evolución por mes');
-    expect(annualSummary).toContain('abre /report y toca Ver detalle');
+    expect(reportButtons()).toEqual(expect.arrayContaining(['Grupos', 'Temporadas', 'Proveedores']));
+    const annualMessage = axios.post.mock.calls.filter(([url]) => url.endsWith('/sendMessage')).at(-1)[1];
+    const seasons = annualMessage.reply_markup.inline_keyboard.flat().find(item => item.text === 'Temporadas');
+    const annualId = sequence;
+    const callsBefore = prompts.length;
+    await dispatch({ update_id: ++sequence, callback_query: { id: String(++sequence), from: { id: 1 },
+      data: seasons.callback_data, message: { chat: { id: 10 }, message_id: annualId } } });
+    expect(edits().at(-1)[1].text).toContain('Sin picos repetidos confirmados');
+    expect(edits().at(-1)[1].text).toContain('Dic (parcial) · 2');
+    expect(prompts).toHaveLength(callsBefore);
     const lastYear = await requestReport('8 detalle');
     expect(lastYear).toContain('Reporte anual · 2025 cerrado');
     expect(lastYear).toContain('Movimiento registrado: sin registros · 01/01/2025–31/12/2025');
