@@ -258,7 +258,15 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     const quarterlySummary = await requestReport('5');
     expect(quarterlySummary).toContain('Proveedor identificado en 6/8 prendas');
     expect(quarterlySummary).not.toContain('Evolución por mes');
-    expect(quarterlySummary).toContain('abre /report y toca Ver detalle');
+    expect(reportButtons()).toEqual(expect.arrayContaining(['Grupos', 'Tendencias', 'Proveedores']));
+    const quarterlyMessage = axios.post.mock.calls.filter(([url]) => url.endsWith('/sendMessage')).at(-1)[1];
+    const suppliers = quarterlyMessage.reply_markup.inline_keyboard.flat().find(item => item.text === 'Proveedores');
+    const quarterlyId = sequence;
+    await dispatch({ update_id: ++sequence, callback_query: { id: String(++sequence), from: { id: 1 },
+      data: suppliers.callback_data, message: { chat: { id: 10 }, message_id: quarterlyId } } });
+    expect(edits().at(-1)[1].text).toContain('Proveedor X · R-1');
+    expect(edits().at(-1)[1].text).toContain('Grupos · G-X');
+    expect(edits().at(-1)[1].text).not.toContain('Proveedor A');
     const previousQuarter = await requestReport('6 detalle');
     expect(previousQuarter).toContain('Reporte trimestral · trimestre cerrado');
     expect(previousQuarter).toContain('01/07/2026–30/09/2026 vs 01/04/2026–30/06/2026');

@@ -39,4 +39,30 @@ function storeComparison(snapshot, store, comparison, aligned = true) {
     groups: [header, ...groupChanges.map(line => `Grupos · ${line}`), ...groupLines] };
 }
 
-module.exports = { storeComparison };
+function supplierLines(snapshot, shop) {
+  const links = new Map((snapshot.purchases?.references || []).map(row => [row.code, row]));
+  const linked = shop.current.movements.filter(row => links.has(row.code));
+  const previous = shop.previous.movements.filter(row => links.has(row.code));
+  const pair = row => {
+    const { supplier, reference } = links.get(row.code);
+    return JSON.stringify([supplier, reference]);
+  };
+  const current = groupBy(linked, pair);
+  const prior = groupBy(previous, pair);
+  const comparable = shop.local.comparable && linked.length === shop.current.movements.length &&
+    previous.length === shop.previous.movements.length;
+  const coverage = `${sum(linked)}/${sum(shop.current.movements)} prendas vinculadas a Compras`;
+  const references = [...new Set([...current.keys(), ...(comparable ? prior.keys() : [])])].map(key => {
+    const rows = current.get(key) || [];
+    const months = new Set(rows.map(row => row.date.slice(0, 7))).size;
+    const groups = [...new Set(rows.map(groupName))];
+    const units = sum(rows);
+    const comparison = comparable ? ` vs ${sum(prior.get(key) || [])}` : '';
+    const text = `${JSON.parse(key).join(' · ')} · ${units}${comparison} · ${months} mes(es)`;
+    return { units, months, text: groups.length ? `${text}\nGrupos · ${groups.join(', ')}` : text };
+  }).sort((a, b) => b.months - a.months || b.units - a.units);
+  return [shop.header, coverage, comparable ? '' : 'Comparación de referencias pendiente por cobertura.',
+    ...references.map(item => item.text)];
+}
+
+module.exports = { storeComparison, supplierLines };
