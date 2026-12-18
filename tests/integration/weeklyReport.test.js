@@ -15,6 +15,7 @@ const { accessToken } = require('../../src/api/sheetsExpenses');
 const { getCurrentJob } = require('../../src/queue');
 const { sessionFor } = require('../../src/conversations');
 const { businessDate } = require('../../src/reports/dates');
+const { storeComparison } = require('../../src/reports/storeComparison');
 const { buildDailyReport, renderDailyReport } = require('../../src/reports/daily');
 const { buildWeeklyReport, renderWeeklyReport, renderWeeklySummary } = require('../../src/reports/weekly');
 const { buildMonthlyReport, renderMonthlyReport, renderMonthlySummary } = require('../../src/reports/monthly');
@@ -234,7 +235,8 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(monthlySummary).toContain('Baja VESTIDOS: 1 vs 2 (-1) · -50 pp');
     expect(monthlySummary).toContain('📌 Revisar stock por talla y exhibición de VESTIDOS');
     expect(monthlySummary).not.toContain('Tallas:');
-    expect(monthlySummary).toContain('abre /report y toca Ver detalle');
+    expect(reportButtons()).toEqual(expect.arrayContaining(['Ventas', 'Grupos', 'Exhibición y pauta', 'Faltantes']));
+    expect(monthlySummary).toContain('Rodeo · Baja VESTIDOS');
     const previousMonth = await requestReport('4 detalle');
     expect(previousMonth).toContain('Reporte mensual · mes cerrado');
     expect(previousMonth).toContain('Mes completo: 5 frente a 1 · comparación parcial');
@@ -540,4 +542,16 @@ test('diario conserva el cero registrado y excluye las fechas sin filas del prom
   expect(text).toContain('3 de promedio (2/4 fechas con registros)');
   expect(text).toContain('29/11/2026: 0 · 22/11/2026: sin registros');
   expect(renderDailyReport(buildDailyReport(snapshot, '2026-12-07'), [])).toContain('Día del corte: sin registros de operación');
+});
+
+test('mensual preserva una caída a cero por tienda aunque falte otra tienda', () => {
+  const movement = (date, store, parent, qty) => ({ date, store, parent, qty, group: parent, op: 'Venta Directa' });
+  const snapshot = { inventory: [], sales: [
+    movement('2026-11-01', 'Rodeo', 'TOP', 3), movement('2026-11-01', 'History', 'TOP', 1),
+    movement('2026-12-01', 'Rodeo', 'BLUSA', 4),
+  ] };
+  const { comparison } = buildMonthlyReport(snapshot, [], '2026-12-01');
+  expect(comparison.comparable).toBe(false);
+  expect(storeComparison(snapshot, 'Rodeo', comparison).changes).toContain('Baja TOP: 0 vs 3 (-3).');
+  expect(storeComparison(snapshot, 'History', comparison).changes).toEqual([]);
 });

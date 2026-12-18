@@ -78,6 +78,8 @@ Los botones usan vistas precalculadas de la misma captura y selección de IA. Na
 
 - Diario. Mostrar directas, apartadas y devoluciones, diferencias contra cuatro días equivalentes por tienda y contexto semanal y mensual. En Grupos, Sacar a piso y Faltantes, cruzar los grupos movidos en el día con demanda de 30 días y saldo de la captura. Probar la próxima apertura y los cierres sin registros.
 
+- Mensual. Comparar categorías y grupos por tienda con el mes anterior y mostrar cambios hasta cero. Distinguir exposición observada durante el mes de acciones sobre stock actual y demanda reciente de los últimos 30 días. Si las tallas demandadas están guardadas, verificar exhibición antes de pauta.
+
 ## Reglas de negocio y fuentes
 
 - El dueño solicita `/report` manualmente, después del cierre. El día se incluye completo. Fecha comercial en `America/Caracas`. Una tienda sin filas queda como «sin registros» hasta que exista confirmación de cierre. Marcar la fecha de la captura de inventario.
