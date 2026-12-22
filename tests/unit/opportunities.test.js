@@ -36,7 +36,9 @@ test('incluye grupos sin ventas propias, verifica ubicación y distingue precio,
 
 test('solo el botón marcado del dueño activa una priorización compartida', async () => {
   const report = buildOpportunities(snapshot, cut);
+  report.onSummary = jest.fn();
   await sendReportViews({ userId: 12, chatId: 15 }, report, '123:test');
+  expect(report.onSummary).toHaveBeenCalledTimes(1);
   const buttons = sendReportPage.mock.calls[0][2].flat();
   const tap = (label, id = 12) => navigateReport({ from: { id }, message: { chat: { id: 15 }, message_id: 7 },
     data: buttons.find(button => button.text.includes(label)).callback_data }, '123:test', jest.fn());
@@ -45,6 +47,41 @@ test('solo el botón marcado del dueño activa una priorización compartida', as
   expect(prioritize).not.toHaveBeenCalled();
   await Promise.all([tap('💰'), tap('💰')]);
   expect(prioritize).toHaveBeenCalledTimes(1);
-  expect(prioritize.mock.calls[0][0].choices).toHaveLength(2);
-  expect(buildOpportunities({ ...snapshot, inventory: snapshot.inventory.slice(0, 2) }, cut).priority).toBeUndefined();
+  expect(prioritize.mock.calls[0][0].choices.map(row => row.type)).toEqual(['Rodeo-grupo', 'Rodeo-grupo', 'Rodeo-traslado']);
+  expect(buildOpportunities({ ...snapshot, inventory: [] }, cut).analyses).toHaveLength(0);
+});
+
+test('separa grupos totalmente guardados de tallas sin exhibir en la tienda', () => {
+  const report = buildOpportunities({ ...snapshot, inventory: [...snapshot.inventory,
+    item('B2', { group: 'B', size: 'S', sourceStore: 'Rodeo', location: 'en-display' })] }, cut);
+  const section = name => report.views[report.labels.indexOf(name)][0].join('\n');
+  expect(section('Sin exhibir')).toContain('Grupo C');
+  expect(section('Sin exhibir')).not.toContain('Grupo B');
+  expect(section('Reponer tallas')).toContain('Grupo B');
+  expect(section('Reponer tallas')).not.toContain('Grupo C');
+});
+
+test('recupera el grupo guardado aunque cambie la talla y separa faltantes de compras', () => {
+  const report = buildOpportunities({ ...snapshot, inventory: [
+    item('A', { available: 0 }), item('A2', { group: 'A', size: 'S' }),
+    item('A3', { group: 'A', size: 'M', priceStatus: 'new' }), item('Z'),
+  ] }, cut);
+  const show = label => report.views[report.labels.indexOf(label)][0].join('\n');
+  expect(show('Sin exhibir')).toContain('Grupo Z');
+  expect(show('Sacar hoy')).toContain('Probar otras tallas · Grupo A');
+  expect(show('Sacar hoy')).not.toContain('A3');
+  expect(show('Compras')).toContain('CHAQUETA L');
+  expect(show('Tallas')).toContain('talla L · 2 en 7 días · 0 en piso');
+});
+
+test('traslado por tipo y talla exige reserva en origen y ausencia de saldo local', () => {
+  const show = (available, extra = []) => {
+    const report = buildOpportunities({ ...snapshot, inventory: [item('A', { available: 0 }),
+      item('X', { available, color: 'BEIGE', sourceStore: 'Deposito/History' }), ...extra] }, cut);
+    return report.views[report.labels.indexOf('Trasladar')][0].join('\n');
+  };
+  expect(show(2)).toContain('Prueba por tipo y talla');
+  expect(show(1)).not.toContain('Prueba por tipo y talla');
+  expect(show(2, [item('Y')])).not.toContain('Prueba por tipo y talla');
+  expect(show(2, [item('Y', { group: 'X', sourceStore: 'History' })])).not.toContain('Prueba por tipo y talla');
 });

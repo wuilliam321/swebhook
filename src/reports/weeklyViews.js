@@ -10,7 +10,7 @@ function groupCard(card) {
   if (card.move) {
     const suggested = new Map();
     for (const row of card.variants) {
-      if (!row.display && row.match && !suggested.has(row.size) && (!card.floor || row === card.move)) suggested.set(row.size, `${row.code} ${row.size}`);
+      if (!row.display && (!row.priceStatus || row.priceStatus === 'defined') && row.match && !suggested.has(row.size) && (!card.floor || row === card.move)) suggested.set(row.size, `${row.code} ${row.size}`);
     }
     lines.push(`${moveLabel(card.move)} · ${[...suggested.values()].join(', ') || `${card.move.code} ${card.move.size}`}`);
   }
@@ -42,8 +42,8 @@ function exposure(card) {
   return lines.join('\n');
 }
 
-function weeklyViews(report, summary, detail) {
-  const sections = { Ventas: [], Grupos: [], 'Sacar a piso': [], Faltantes: [], 'Exhibición y pauta': [] };
+function weeklyViews(report, summary, detail, types) {
+  const sections = { ...(types && { 'Categorías y tipos': types }), Ventas: [], Grupos: [], 'Sacar a piso': [], Faltantes: [], 'Exhibición y pauta': [] };
   report.storedGroups.forEach(({ store, cards, candidates, days }, index) => {
     const sales = report.analysis[index];
     const header = `${store} · ${days || 0}/30 días con registros`;

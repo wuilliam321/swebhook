@@ -1,5 +1,5 @@
 const axios = require('axios').default;
-const { GEMINI_API_KEY } = require('./config');
+const { GEMINI_API_KEY, GEMINI_COMMAND_MODEL } = require('./config');
 const { errorDetails, logEvent } = require('./conversations');
 
 const commands = {
@@ -33,7 +33,7 @@ async function suggestCommand(message) {
   if (!GEMINI_API_KEY || text.length > 500) return undefined;
 
   try {
-    const { data } = await axios.post('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent', {
+    const { data } = await axios.post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_COMMAND_MODEL)}:generateContent`, {
       systemInstruction: { parts: [{ text: instruction }] },
       contents: [{ parts: [{ text }] }],
       generationConfig: { temperature: 0, maxOutputTokens: 24, thinkingConfig: { thinkingLevel: 'MINIMAL' } },

@@ -32,8 +32,10 @@ function pageFor(entry, section, store, page) {
   const pages = entry.views[section][store];
   const button = (text, view, shop = 0, index = 0) => ({ text, callback_data: `report:${entry.id}:${view}:${shop}:${index}` });
   const keyboard = [];
-  if (entry.priority && (section === 0 || section === entry.priority.section)) {
-    keyboard.push([button(entry.priority.result ? 'Ver prioridades' : '💰 Priorizar qué sacar con IA', 'priority')]);
+  if (section === 0 && entry.analyses?.length) {
+    for (const [i, analysis] of entry.analyses.entries()) {
+      keyboard.push([button((analysis.result ? 'Ver · ' : '💰 ') + analysis.label, 'priority', i)]);
+    }
   }
   if (pages.length > 1) {
     const controls = [];
@@ -59,6 +61,7 @@ async function sendReportViews(job, result, token) {
   const { text, keyboard } = pageFor(entry, job.detail ? 1 : 0, 0, 0);
   const sent = await sendReportPage(job.chatId, text, keyboard, token);
   entry.message = sent.messageId;
+  if (!job.detail) await entry.onSummary?.();
   reports.set(id, entry);
   for (const [key, value] of reports) {
     if (reports.size > 16 || value.expires < Date.now()) reports.delete(key);
@@ -69,7 +72,7 @@ async function navigateReport(callback, token, notify) {
   const [, id, view, shop, index] = callback.data.split(':');
   const entry = reports.get(id);
   const [section, store, page] = [view, shop, index].map(Number);
-  const priority = view === 'priority' && entry?.priority;
+  const priority = view === 'priority' && entry?.analyses?.[store];
   if (!entry || entry.expires < Date.now() || entry.user !== callback.from.id ||
       entry.chat !== callback.message.chat.id || entry.message !== callback.message.message_id ||
       entry.bot !== token.split(':')[0] || (!priority && !entry.views[section]?.[store]?.[page])) {
@@ -85,7 +88,10 @@ async function navigateReport(callback, token, notify) {
   }
   const { text, keyboard } = pageFor(entry, section, store, page);
   await notify('');
-  if (callback.message.text !== text) await sendReportPage(entry.chat, text, keyboard, token, entry.message);
+  if (callback.message.text !== text) {
+    await sendReportPage(entry.chat, text, keyboard, token, entry.message);
+    if (section === 0) await entry.onSummary?.();
+  }
 }
 
 module.exports = { reportViews, sendReportViews, navigateReport };

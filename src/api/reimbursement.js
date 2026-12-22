@@ -7,7 +7,7 @@ const { accessToken } = require('./sheetsExpenses');
 const {
     REIMBURSEMENTS_SPREADSHEET_ID,
     GEMINI_API_KEY,
-    GEMINI_MODEL,
+    GEMINI_RECEIPT_MODEL,
     SSH_HOST,
     SSH_USER,
     SSH_KEY_PATH,
@@ -116,7 +116,7 @@ function canonical(value, options) {
 async function extractReceipt(image, caption, reasons) {
     if (!GEMINI_API_KEY) throw new Error('GEMINI_API_KEY no está configurada');
     const prompt = `Extrae datos de este comprobante para solicitar un reembolso. Responde solo JSON con {"date":"DD/MM/YYYY o vacío","amount":número o null,"currency":"USD, VES o vacío","reason":"una opción exacta o vacío","description":"texto breve"}. Motivos permitidos: ${JSON.stringify(reasons)}. Usa solo datos visibles; no inventes fecha, monto ni moneda. La descripción debe incluir destinatario, concepto y referencia cuando aparezcan. Texto adicional del usuario: ${caption || '(ninguno)'}.`;
-    const response = await axios.post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent`, {
+    const response = await axios.post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_RECEIPT_MODEL)}:generateContent`, {
         contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: 'image/jpeg', data: image.toString('base64') } }] }],
         generationConfig: { responseMimeType: 'application/json' }
     }, { headers: { 'x-goog-api-key': GEMINI_API_KEY }, timeout: 120000 });

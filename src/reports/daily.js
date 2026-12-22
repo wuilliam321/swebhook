@@ -1,3 +1,4 @@
+const { commercialBrief } = require('./brief');
 const { businessDate, shiftDate } = require('./dates');
 const { stores, categoryName, rank, createPeriods, unitsRecorded, compareRecorded, compareWeek, toDatePeriods, rankVariants } = require('./metrics');
 const { signed, number, dateTime, shortDate, renderRank, states, comparisonText, compactComparison, reportSummary } = require('./format');
@@ -22,7 +23,7 @@ function buildDailyReport(snapshot, cut) {
   const period = createPeriods(snapshot.sales);
   const today = period(cut);
   const priorDays = [7, 14, 21, 28].map(days => period(shiftDate(cut, -days)));
-  const { week, previousWeek, month, previousMonth, equalMonthDays } = toDatePeriods(period, cut);
+  const { week, previousWeek, month, previousMonth, equalMonthDays } = toDatePeriods(period, cut, shiftDate(cut, -6));
   const reportStores = new Set([...stores, ...[today, ...priorDays].flatMap(day => day.source.map(row => row.store).filter(Boolean))]);
   const byStore = [...reportStores].map(store => ({ store, units: unitsRecorded(today, store), baseline: baseline(priorDays, store) }));
   return { cut, capturedAt: snapshot.capturedAt, today: today.summary, units: unitsRecorded(today),
@@ -65,7 +66,7 @@ function renderDailyReport(report, highlights) {
     ...(report.categories.length ? [`Categorías: ${renderRank(report.categories)}.`] : []),
     ...(report.variants.length ? [`Prendas: ${renderRank(report.variants)}.`] : []), '',
     missingStores(report.byStore),
-    'Contexto', comparisonText('Semana al día', report.week), '', comparisonText('Mes al día', report.month),
+    'Contexto', comparisonText('Últimos 7 días', report.week), '', comparisonText('Mes al día', report.month),
     ...(highlights.length ? ['', `📌 ${highlights[0].text}`] : []), '',
     `Datos capturados ${dateTime.format(new Date(report.capturedAt))} (Caracas)`,
   ].join('\n');
@@ -85,7 +86,7 @@ function renderDailySummary(report, highlights) {
       return `${row.store}: ${row.units ?? 'sin registros'}${delta}`;
     }),
       leading.length ? `Qué se movió: ${renderRank(leading)}.` : '',
-      compactComparison('Semana al día', week), compactComparison('Mes al día', month)],
+      compactComparison('Últimos 7 días', week), compactComparison('Mes al día', month)],
   });
 }
 
@@ -97,29 +98,30 @@ function dailyViews(snapshot, report, highlights) {
     const row = report.byStore.find(item => item.store === shop.store);
     const period = createPeriods(snapshot.sales.filter(item => item.store === shop.store));
     const day = period(cut);
-    const { week, previousWeek, month, previousMonth, equalMonthDays } = toDatePeriods(period, cut);
+    const { week, previousWeek, month, previousMonth, equalMonthDays } = toDatePeriods(period, cut, shiftDate(cut, -6));
     const categories = rank(day.movements, item => categoryName(item.parent));
     sections.Ventas.push([`${row.units ?? 'Sin registros'} · ${baselineText(row.baseline)}`,
       row.baseline.dates.map(item => `${shortDate(item.date)} · ${item.units ?? 'sin registros'}`).join('\n'),
       categories.length ? renderRank(categories) : '',
-      compactComparison('Semana', compareWeek(week, previousWeek)),
+      compactComparison('Últimos 7 días', compareWeek(week, previousWeek)),
       compactComparison('Mes', compareRecorded(month, previousMonth, equalMonthDays))]);
     sections.Grupos.push(shop.groups);
     sections['Sacar a piso'].push(shop.floor);
     sections.Faltantes.push(shop.shortages);
   }
   const actions = inventory.map(shop => shop.suggestion).filter(Boolean);
-  const next = actions.length ? `\n\nPara la próxima apertura\n${actions.join('\n')}` : '';
-  return reportViews({ cut, capturedAt, stores, sections,
-    summary: renderDailySummary(report, highlights) + next,
-    detail: renderDailyReport(report, highlights) + next });
+  const brief = commercialBrief(snapshot, `📅 Reporte diario · ${cut}`, { current: report.today }, [missingStores(report.byStore), ...actions.slice(0, 1)], [
+    `Últimos 7 días · ${report.week.current.total ?? 'sin registros'} · Mes · ${report.month.current.total ?? 'sin registros'}`,
+  ]);
+  return reportViews({ cut, capturedAt, stores, sections: { 'Categorías y tipos': brief.sections, ...sections },
+    summary: brief.summary, detail: renderDailyReport(report, highlights) });
 }
 
 async function generateDailyReport({ refresh = false, cut = businessDate(), detail = false, interactive = false } = {}) {
   const snapshot = await getReportSnapshot(undefined, refresh);
   const report = buildDailyReport(snapshot, cut);
   const choices = dailyHighlights(report);
-  const highlights = await prioritize({ period: 'daily', instruction, context: report, capturedAt: report.capturedAt,
+  const highlights = interactive ? choices.slice(0, 1) : await prioritize({ period: 'daily', instruction, context: report, capturedAt: report.capturedAt,
     choices, fallback: choices.slice(0, 1), limit: 1 });
   if (interactive) return dailyViews(snapshot, report, highlights);
   return detail ? renderDailyReport(report, highlights) : renderDailySummary(report, highlights);

@@ -1,3 +1,4 @@
+const { validLocation } = require('./inventorySignals');
 const { isSheetError } = require('../api/salesReportSheets');
 const { categoryName, groupBy, stores, sum } = require('./metrics');
 const { availableStock, onDisplay, storeStock } = require('./displayHistory');
@@ -51,7 +52,7 @@ function findStoredGroups(snapshot, recent, previous, history = []) {
       const rows = potential.get(group) || [];
       const local = rows.filter(row => storeStock(row) === store);
       const displayed = local.filter(row => eligible.has(row) && onDisplay(row));
-      const held = local.filter(row => eligible.has(row) && valid(row.location) && row.location.toLowerCase() !== 'en-display');
+      const held = local.filter(row => eligible.has(row) && validLocation(row));
       const observed = observations.get(group) || [];
       if (!units && !displayed.length && !observed.length) continue;
       const uncertain = sales.some(sale => !byCode.has(sale.code) && !rows.length) || local.length !== displayed.length + held.length || rows.some(row => !storeStock(row));
@@ -67,13 +68,13 @@ function findStoredGroups(snapshot, recent, previous, history = []) {
           match: exact ? 2 : demand.length ? 1 : 0, frequency: soldDates.length,
           latest: soldDates.at(-1) || '', demand: sum(demand) };
       }).sort(priority);
-      const best = variants.find(row => !row.display && (!displayed.length || row.match === 2 ||
+      const best = variants.find(row => !row.display && (!row.priceStatus || row.priceStatus === 'defined') && (!displayed.length || row.match === 2 ||
         (row.match && !displayed.some(item => normalizeSize(item.size) === row.size))));
       const missing = [];
       for (const [size, demand] of bySize) {
         if (!size || variants.some(row => row.size === size)) continue;
         const other = rows.find(row => eligible.has(row) && storeStock(row) && storeStock(row) !== store &&
-          valid(row.location) && normalizeSize(row.size) === size);
+          validLocation(row) && (!row.priceStatus || row.priceStatus === 'defined') && normalizeSize(row.size) === size);
         missing.push({ size, units: sum(demand), frequency: dates(demand).length, other });
       }
       const parents = [...new Set(sales.map(row => categoryName(row.parent)))];
@@ -81,9 +82,9 @@ function findStoredGroups(snapshot, recent, previous, history = []) {
       const soldDates = dates(sales);
       const firstSeen = observed[0];
       const followUp = soldDates.find(date => date > firstSeen);
-      const candidate = !uncertain && units > 0 && !displayed.length && held.length > 0;
+      const candidate = !uncertain && units > 0 && !displayed.length && Boolean(best);
       const move = !uncertain && units > 0 ? best : undefined;
-      const campaign = !uncertain && !move && variants.find(row => row.display && row.size && row.frequency >= 2 && row.available >= 2);
+      const campaign = !uncertain && !move && variants.find(row => row.display && (!row.priceStatus || row.priceStatus === 'defined') && row.size && row.frequency >= 2 && row.available >= 2);
       cards.push({ group, store, parent, units, variants, observed, followUp, uncertain, missing, candidate, move, campaign,
         slow: !incomplete && movements.length > 0 && !units && displayed.length > 0 && observed.length >= 2 && !uncertain,
         type: variants[0]?.type || byCode.get(sales[0]?.code)?.[0]?.type || 'Prenda',

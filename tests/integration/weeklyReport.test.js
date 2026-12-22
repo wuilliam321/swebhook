@@ -95,7 +95,7 @@ async function requestReport(option, previousCut = false) {
   await send('/report');
   const [period, mode] = option.split(' ');
   const labels = ['Diario', 'Últimos 7 días', '7 días anteriores', 'Mes actual', 'Mes pasado',
-    'Trimestre actual', 'Trimestre pasado', 'Año actual', 'Año pasado', '🎯 Oportunidades de inventario'];
+    'Trimestre actual', 'Trimestre pasado', 'Año actual', 'Año pasado', '🎯 Oportunidades de inventario', '🧠 Analista comercial'];
   if (mode) {
     await tap(mode === 'detalle' ? 'Ver detalle' : 'Actualizar captura');
     expect(reportPrompt().values).toContain('7 días anteriores');
@@ -145,6 +145,10 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(axios.get).toHaveBeenCalledTimes(1);
     const cache = JSON.parse(await fs.readFile(join(directory, 'snapshot.json'), 'utf8'));
     expect(cache.snapshot.inventory.map(item => item.priceStatus)).toEqual(['defined', 'new', 'defined', 'defined']);
+    expect(await requestReport('10')).toContain('Google Gemini');
+    expect(reportButtons()).toContain('💰 Estrategia semanal');
+    expect(prompts).toHaveLength(0);
+    expect(axios.get).toHaveBeenCalledTimes(1);
     const first = await requestReport('1 detalle');
     expect(first).toContain('corte 2026-12-06');
     expect(first).toContain('7 días: 2 frente a 3');
@@ -163,15 +167,15 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(accessToken).toHaveBeenCalledWith({ readOnly: true, timeout: 10000 });
     expect(axios.get.mock.calls[0][1].params.getAll('ranges')).toHaveLength(14);
     expect(await fs.readFile(join(directory, 'snapshot.json'), 'utf8')).not.toContain('doc-interno');
-    expect(prompts[0]).not.toContain('doc-interno');
+    expect(prompts).toHaveLength(0);
     const weeklySummary = await requestReport('1');
-    expect(weeklySummary).toContain('Prendas en 7 días: 2 vs 3 (-1)');
-    expect(weeklySummary).toContain('Baja VESTIDOS: 1 vs 3 (-2)');
-    expect(weeklySummary).toContain('Mes al día: 2 vs 2');
-    expect(weeklySummary).toContain('Últimos 30 días: 5 vs 3 (+2)');
-    expect(weeklySummary).toContain('📌 Reponer en piso');
+    expect(weeklySummary).toContain('2 prendas registradas');
+    expect(weeklySummary).toContain('VESTIDOS · de 3 a 1');
+    expect(weeklySummary).toContain('Mes al corte · 2');
+    expect(weeklySummary).toContain('Últimos 30 días · 5');
+    expect(weeklySummary).toContain('Reponer en piso');
     expect(weeklySummary).not.toContain('Revisar display en History');
-    expect(weeklySummary).not.toContain('30/11/2026');
+    expect(weeklySummary).toContain('30/11/2026');
     const weeklyMessage = axios.post.mock.calls.filter(([url]) => url.endsWith('/sendMessage')).at(-1)[1];
     const button = weeklyMessage.reply_markup.inline_keyboard.flat().find(item => item.text === 'Sacar a piso');
     const callback = { id: String(++sequence), from: { id: 1 }, data: button.callback_data,
@@ -194,14 +198,15 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     const fallback = await requestReport('1 detalle');
     expect(fallback).toContain('Reponer en piso');
     expect(fallback).not.toContain('Evaluar una prueba de publicidad');
-    expect(prompts).toHaveLength(1);
+    expect(prompts).toHaveLength(0);
     expect(fallback).not.toContain('inventado');
     expect(axios.get).toHaveBeenCalledTimes(1);
 
     const earlier = await requestReport('2 detalle');
-    expect(earlier).toContain('23/11/2026–29/11/2026 vs 16/11/2026–22/11/2026');
-    expect(reportButtons()).toContain('Sacar a piso');
-    expect(await requestReport('2 detalle', true)).toContain('22/11/2026–28/11/2026 vs 15/11/2026–21/11/2026');
+    expect(earlier).toContain('23/11/2026 – 29/11/2026');
+    expect(reportButtons()).not.toContain('Sacar a piso');
+    expect(earlier).toContain('16/11/2026 – 22/11/2026');
+    expect(await requestReport('2 detalle', true)).toContain('22/11/2026 – 28/11/2026');
     expect(axios.get).toHaveBeenCalledTimes(1);
 
     modelReply = '["categoria"]';
@@ -210,20 +215,20 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(daily).toContain('Hoy: 2 prendas registradas');
     expect(daily).toContain('Directas: 1 · Apartadas: 1 · Devoluciones aparte: 1');
     expect(daily).toContain('Día de semana equivalente: 3 de promedio (1/4 fechas con registros)');
-    expect(daily).toContain('Semana al día: 2 frente a 3');
+    expect(daily).toContain('Últimos 7 días: 2 frente a 3');
     expect(daily).toContain('Mes al día: 2 frente a 2');
     expect(daily).toContain('VESTIDOS lideró el movimiento registrado del corte');
     const dailySummary = await requestReport('0');
-    expect(dailySummary).toContain('Hoy: 2 prendas registradas');
-    expect(dailySummary).toContain('History: sin registros');
-    expect(dailySummary).toContain('Qué se movió: VESTIDOS (1)');
+    expect(dailySummary).toContain('2 prendas registradas');
+    expect(dailySummary).toContain('History · sin registros');
+    expect(dailySummary).toContain('VESTIDOS · 1 · VESTIDO (1)');
     expect(dailySummary).not.toContain('Prendas: A VESTIDO');
-    expect(dailySummary).toContain('Para la próxima apertura');
+    expect(dailySummary).toContain('Qué revisar');
     expect(dailySummary).toContain('grupo G-A');
     expect(reportButtons()).toEqual(expect.arrayContaining(['Ventas', 'Grupos', 'Sacar a piso', 'Faltantes', 'Detalle']));
     expect(axios.get).toHaveBeenCalledTimes(1);
 
-    expect(await requestReport('0 actualizar')).toContain('Hoy: 2 prendas registradas');
+    expect(await requestReport('0 actualizar')).toContain('2 prendas registradas');
     expect(axios.get).toHaveBeenCalledTimes(2);
     expect(await requestReport('1 detalle')).toContain('2 frente a 3');
     expect(axios.get).toHaveBeenCalledTimes(2);
@@ -245,12 +250,12 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(currentMonth).not.toContain('History · S BODY M: 2 días observados');
     expect(currentMonth).toContain('Revisar stock por talla y exhibición de VESTIDOS');
     const monthlySummary = await requestReport('3');
-    expect(monthlySummary).toContain('Prendas: 2 vs 2');
-    expect(monthlySummary).toContain('Baja VESTIDOS: 1 vs 2 (-1) · -50 pp');
-    expect(monthlySummary).toContain('📌 Revisar stock por talla y exhibición de VESTIDOS');
+    expect(monthlySummary).toContain('Rodeo · 2 (antes 2)');
+    expect(monthlySummary).toContain('VESTIDOS · de 2 a 1');
+    expect(monthlySummary).toContain('VESTIDO · de 2 a 1');
     expect(monthlySummary).not.toContain('Tallas:');
     expect(reportButtons()).toEqual(expect.arrayContaining(['Ventas', 'Grupos', 'Exhibición y pauta', 'Faltantes']));
-    expect(monthlySummary).toContain('Rodeo · Baja VESTIDOS');
+    expect(reportButtons()).toContain('Categorías y tipos');
     const previousMonth = await requestReport('4 detalle');
     expect(previousMonth).toContain('Reporte mensual · mes cerrado');
     expect(previousMonth).toContain('Mes completo: 5 frente a 1 · comparación parcial');
@@ -320,7 +325,7 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     jest.setSystemTime(new Date('2026-12-07T04:05:00Z'));
     const afterMidnight = await requestReport('0', true);
     expect(afterMidnight).toContain('Reporte diario · 2026-12-06');
-    expect(afterMidnight).toContain('Día del corte: 2 prendas registradas');
+    expect(afterMidnight).toContain('2 prendas registradas');
     expect(afterMidnight).toContain('Sin registros de History. Confirmar carga o cierre de tienda');
     expect(afterMidnight).toContain('Captura 7/12/26');
     expect(axios.get).toHaveBeenCalledTimes(4);
@@ -430,7 +435,7 @@ test('inventario semanal confirma grupos completos por tienda y separa ubicacion
       movement('2026-12-08', 'History', 'H', 9, 'Retiro Apartado'),
     ],
     inventory: [
-      item('G1', 'G', 'Rodeo', 'gaveta'), item('G2', 'G', 'Mesanina/Rodeo', 'rod-70', { size: 'L' }),
+      item('G1', 'G', 'Mesanina/Rodeo', 'gaveta'), item('G2', 'G', 'Mesanina/Rodeo', 'rod-70', { size: 'L' }),
       item('G3', 'G', 'Deposito/Rodeo', 'rod-1'),
       item('G4', 'G', 'History', 'en-display'),
       item('G5', 'G', 'Rodeo', 'en-display', { available: 0 }),
@@ -445,7 +450,7 @@ test('inventario semanal confirma grupos completos por tienda y separa ubicacion
   const [rodeo, history] = report.storedGroups;
   expect(rodeo.candidates).toEqual([expect.objectContaining({
     group: 'G', units: 5, prior: 2, available: 3, supplierCodes: ['Proveedor Uno · REF-1'],
-    locations: ['Deposito/Rodeo · rod-1', 'Rodeo · gaveta', 'Mesanina/Rodeo · rod-70'],
+    locations: ['Deposito/Rodeo · rod-1', 'Mesanina/Rodeo · gaveta', 'Mesanina/Rodeo · rod-70'],
   })]);
   expect(rodeo.unverified).toEqual(['DUDOSO']);
   expect(history.candidates).toEqual([expect.objectContaining({ group: 'H', units: 3, prior: null })]);

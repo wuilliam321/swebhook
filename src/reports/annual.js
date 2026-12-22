@@ -1,3 +1,4 @@
+const { commercialBrief } = require('./brief');
 const { businessDate, shiftDate } = require('./dates');
 const { stores, categoryName, rank, sum, volumeChanges, createPeriods, unitsRecorded, compareRecorded } = require('./metrics');
 const { number, dateTime, shortDate, states, comparisonText, compactComparison, changeLines, reportSummary } = require('./format');
@@ -165,7 +166,7 @@ function renderAnnualSummary(report, highlights) {
 function annualViews(snapshot, report, highlights) {
   const { comparison, selected, capturedAt } = report;
   const sections = { Ventas: [], Grupos: [], Temporadas: [], Proveedores: [] };
-  const signals = [];
+
   for (const store of stores) {
     const shop = storeComparison(snapshot, store, comparison);
     const months = yearlyMonths(shop.period, shop.current.summary, shop.previous.summary);
@@ -181,16 +182,20 @@ function annualViews(snapshot, report, highlights) {
       return `${row.month}${row.complete ? '' : ' (parcial)'} · ${row.units ?? 'sin registros'}${earlier}` +
         (leaders.length ? `\n${leaders.map(item => `${item.name} (${item.units})`).join(' · ')}` : '');
     });
-    if (peaks.length) signals.push(`${store} · ${season}`);
-    else if (shop.changes.length) signals.push(`${store} · ${shop.changes[0]}`);
-    else if (full !== null && mix.length) signals.push(`${store} · ${mix[0].name} (${mix[0].units} en el tramo analizado).`);
     sections.Ventas.push([`Total del período · ${full ?? 'sin registros'}`, shop.header, ...shop.changes, ...mix.map(categoryText)]);
     sections.Grupos.push(shop.groups);
     sections.Temporadas.push([season, 'Comparaciones solo en meses completos con cobertura equivalente.', ...monthly]);
     sections.Proveedores.push(supplierLines(snapshot, shop));
   }
-  const summary = [renderAnnualSummary(report, highlights), ...signals].join('\n');
-  return reportViews({ cut: selected.to, capturedAt, stores, sections, summary, detail: renderAnnualReport(report, highlights) });
+  const peak = report.months.filter(m => m.complete && m.units > 0).sort((a, b) => b.units - a.units)[0];
+  const brief = commercialBrief(snapshot, `📅 Reporte anual · ${report.year} ${report.closed ? 'cerrado' : 'al día'}`, comparison,
+    report.peaks.length ? [`Preparar surtido antes de ${report.peaks.map(row => row.month).join(' y ')}. Fueron meses fuertes en ambos años.`] : [], [
+      comparison.previous.total === null && `Sin datos de ${report.year - 1} para comparar.`,
+      report.aligned && `Desde enero · ${selected.total} prendas. Arriba solo se comparan las fechas comunes.`,
+      peak && `Mejor mes completo · ${peak.month} con ${peak.units} prendas`,
+    ]);
+  return reportViews({ cut: selected.to, capturedAt, stores, sections: { 'Categorías y tipos': brief.sections, ...sections },
+    summary: brief.summary, detail: renderAnnualReport(report, highlights) });
 }
 
 async function generateAnnualReport({ refresh = false, cut = businessDate(), closed = false, detail = false, interactive = false } = {}) {
@@ -204,7 +209,7 @@ async function generateAnnualReport({ refresh = false, cut = businessDate(), clo
   if (peaks.length) choices.push({ id: 'picos', type: 'temporada',
     text: `Revisar inventario y surtido antes de ${peaks.map(row => row.month).join(' y ')}, meses de alto movimiento en ambos años.` });
   const fallback = [...new Set(choices.map(row => row.type))].slice(0, 2).map(type => choices.find(row => row.type === type));
-  const highlights = await prioritize({ period: 'annual', instruction, capturedAt: report.capturedAt, context: { comparison, byStore, peaks },
+  const highlights = interactive ? fallback : await prioritize({ period: 'annual', instruction, capturedAt: report.capturedAt, context: { comparison, byStore, peaks },
     choices, fallback, limit: 2 });
   if (interactive) return annualViews(snapshot, report, highlights);
   return detail ? renderAnnualReport(report, highlights) : renderAnnualSummary(report, highlights);

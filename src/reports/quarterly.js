@@ -1,3 +1,4 @@
+const { commercialBrief } = require('./brief');
 const { businessDate, shiftDate } = require('./dates');
 const { stores, categoryName, groupBy, rank, sum, createPeriods, unitsRecorded, compareRecorded } = require('./metrics');
 const { dateTime, shortDate, renderRank, states, comparisonText, compactComparison, reportSummary } = require('./format');
@@ -169,15 +170,13 @@ function quarterlyViews(snapshot, report, highlights) {
   const { from, to } = previous.current;
   const elapsed = dayCount(from, to);
   const sections = { Ventas: [], Grupos: [], Tendencias: [], Proveedores: [] };
-  const signals = [];
+
   for (const store of stores) {
     const shop = storeComparison(snapshot, store, previous, closed || elapsed === dayCount(previous.previous.from, previous.previous.to));
     const annual = storeComparison(snapshot, store, yearAgo, closed || elapsed === dayCount(yearAgo.previous.from, yearAgo.previous.to));
     const months = quarterlyMonths(shop.period, from, to, yearAgo.previous);
     const sustained = lastingChanges(months);
     const trends = sustained.map(row => `${row.name} · ${signed.format(row.change)} interanual en ${row.months.join(', ')}`);
-    if (trends.length) signals.push(`${store} · ${trends[0]}`);
-    else if (shop.changes.length) signals.push(`${store} vs trimestre anterior · ${shop.changes[0]}`);
     sections.Ventas.push(['Frente al trimestre anterior', ...shop.categories, 'Frente al año anterior', ...annual.categories]);
     sections.Grupos.push(shop.groups);
     sections.Tendencias.push(['Mismo trimestre del año anterior',
@@ -185,8 +184,13 @@ function quarterlyViews(snapshot, report, highlights) {
       ...(trends.length ? trends : ['Sin cambios repetidos en dos meses completos comparables.'])]);
     sections.Proveedores.push(supplierLines(snapshot, shop));
   }
-  const summary = [renderQuarterlySummary(report, highlights), ...signals].join('\n');
-  return reportViews({ cut: to, capturedAt, stores, sections, summary, detail: renderQuarterlyReport(report, highlights) });
+  const monthly = report.months.map(m => `${m.month} · ${m.units ?? 'sin registros'}${m.complete ? '' : ' al corte'}`).join('\n');
+  const brief = commercialBrief(snapshot, closed ? '📈 Trimestre cerrado' : '📈 Trimestre al día', previous,
+    highlights.filter(row => row.type === 'referencia').map(row => row.text), [monthly,
+      report.references && `Proveedor identificado en ${report.references.matched}/${report.references.total} prendas`,
+      yearAgo.previous.total != null && `Hace un año · ${yearAgo.previous.total} prendas`]);
+  return reportViews({ cut: to, capturedAt, stores, sections: { 'Categorías y tipos': brief.sections, ...sections },
+    summary: brief.summary, detail: renderQuarterlyReport(report, highlights) });
 }
 
 async function generateQuarterlyReport({ refresh = false, cut = businessDate(), closed = false, detail = false, interactive = false } = {}) {
@@ -200,7 +204,7 @@ async function generateQuarterlyReport({ refresh = false, cut = businessDate(), 
     text: `Revisar ${linked.supplier} · ${linked.reference}: ${linked.units} prendas vinculadas en ${linked.months} meses del trimestre.` });
   const byType = groupBy(choices, row => row.type);
   const fallback = [...byType.values()].map(rows => rows[0]).slice(0, 2);
-  const highlights = await prioritize({ period: 'quarterly', instruction, capturedAt: report.capturedAt,
+  const highlights = interactive ? fallback : await prioritize({ period: 'quarterly', instruction, capturedAt: report.capturedAt,
     context: { previous, yearAgo, byStore }, choices, fallback, limit: 2 });
   if (interactive) return quarterlyViews(snapshot, report, highlights);
   return detail ? renderQuarterlyReport(report, highlights) : renderQuarterlySummary(report, highlights);

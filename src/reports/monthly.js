@@ -1,3 +1,5 @@
+const { interannual, size } = require('./inventorySignals');
+const { commercialBrief } = require('./brief');
 const { isSheetError } = require('../api/salesReportSheets');
 const { businessDate, shiftDate } = require('./dates');
 const { stores, categoryName, groupBy, rank, sum, volumeChanges, compareRecorded, createPeriods, unitsRecorded } = require('./metrics');
@@ -200,24 +202,42 @@ function monthlyActions(report) {
 
 function monthlyViews(snapshot, report, history, highlights) {
   const { dates, cut, capturedAt, comparison } = report;
-  const inventory = periodInventory(snapshot, cut, dates.from, dates.to, history);
+  const inventory = report.closed ? [] : periodInventory(snapshot, cut, dates.from, dates.to, history);
   const local = stores.map(store => storeComparison(snapshot, store, comparison, dates.comparable));
-  const signals = local.flatMap(shop => shop.changes.slice(0, 1).map(line => `${shop.store} · ${line}`));
-  const summary = [renderMonthlySummary(report, highlights),
-    ...signals, ...inventory.map(shop => shop.suggestion).filter(Boolean).slice(0, 1)].join('\n');
-  return reportViews({ cut: dates.to, capturedAt, stores, summary, detail: renderMonthlyReport(report, highlights),
+  const display = report.closed ? [] : availableStock(snapshot.inventory).filter(row => onDisplay(row) && row.priceStatus === 'defined');
+  const byCode = groupBy(snapshot.inventory, row => row.code);
+  const demand = createPeriods(snapshot.sales)(dates.from, dates.to).movements;
+  const actions = signals => signals.filter(row => Math.abs(row.driver.units - row.driver.prior) >= 2).map(row => {
+    const label = `${row.store} · ${row.driver.name}`;
+    if (row.change < 0) return `${label} · Comprobar si faltaron tallas o exhibición.`;
+    if (report.closed) return `${label} · Comprobar si el aumento se mantuvo el mes siguiente.`;
+    const sizes = new Set(display.filter(item => item.sourceStore === row.store && item.type === row.driver.name).map(size).filter(Boolean));
+    const sold = demand.filter(sale => sale.store === row.store && sale.category === row.driver.name);
+    const missing = rank(sold, sale => {
+      const matches = byCode.get(sale.code);
+      return matches?.length === 1 && matches[0].group === sale.group ? size(matches[0]) : '';
+    }).find(item => item.name && item.units >= 2 && !sizes.has(item.name));
+    if (missing) return `${label} · ${missing.units} en talla ${missing.name}, sin exhibición con precio confirmado. Revisar antes de anunciar.`;
+    return sizes.size >= 2 ? `${label} · ${sizes.size} tallas expuestas. Validar margen y probar publicidad.` :
+      `${label} · Revisar tallas antes de invertir en publicidad. Hay ${sizes.size} tallas con precio en piso.`;
+  });
+  const brief = commercialBrief(snapshot, report.closed ? '🗓 Mes cerrado' : '🗓 Mes al día', comparison, actions, [interannual(snapshot, dates.to, Number(dates.to.slice(8)))]);
+  return reportViews({ cut: dates.to, capturedAt, stores, summary: brief.summary, detail: renderMonthlyReport(report, report.closed ? [] : highlights),
     sections: {
+      'Categorías y tipos': brief.sections,
       Ventas: local.map(shop => shop.categories),
       Grupos: local.map(shop => shop.groups),
-      'Sacar a piso': inventory.map(shop => shop.floor),
-      Faltantes: inventory.map(shop => shop.shortages),
-      'Exhibición y pauta': inventory.map(shop => [
-        `Mes · ${report.display.capturedDays}/${report.display.duration} días observados`,
-        ...report.display.candidates.filter(item => item.store === shop.store).map(item =>
-          `Grupo ${item.group} · ${item.code} ${item.size} · ${item.daysObserved} capturas sin movimiento mensual. Verificar exhibición actual.`),
-        `Últimos 30 días al ${cut} · stock de la captura`,
-        ...(shop.display.length ? shop.display : ['Sin señales confirmadas de rotación o pauta.']),
-      ]),
+      ...(!report.closed && {
+        'Sacar a piso': inventory.map(shop => shop.floor),
+        Faltantes: inventory.map(shop => shop.shortages),
+        'Exhibición y pauta': inventory.map(shop => [
+          `Mes · ${report.display.capturedDays}/${report.display.duration} días observados`,
+          ...report.display.candidates.filter(item => item.store === shop.store).map(item =>
+            `Grupo ${item.group} · ${item.code} ${item.size} · ${item.daysObserved} capturas sin movimiento mensual. Verificar exhibición actual.`),
+          `Últimos 30 días al ${cut} · stock de la captura`,
+          ...(shop.display.length ? shop.display : ['Sin señales confirmadas de rotación o pauta.']),
+        ]),
+      }),
     } });
 }
 
@@ -229,7 +249,7 @@ async function generateMonthlyReport({ refresh = false, cut = businessDate(), cl
   const choices = monthlyActions(report);
   const fallback = choices.slice(0, 2);
   const { comparison, byStore, dates, display: exposureCoverage } = report;
-  const highlights = await prioritize({ period: 'monthly', instruction, capturedAt: report.capturedAt, context: { comparison, byStore, dates,
+  const highlights = interactive ? fallback : await prioritize({ period: 'monthly', instruction, capturedAt: report.capturedAt, context: { comparison, byStore, dates,
     capturedDays: exposureCoverage.capturedDays }, choices, fallback, limit: 2 });
   if (interactive) return monthlyViews(snapshot, report, history, highlights);
   return detail ? renderMonthlyReport(report, highlights) : renderMonthlySummary(report, highlights);

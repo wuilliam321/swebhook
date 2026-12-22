@@ -74,7 +74,7 @@ Se reconstruyeron dos cortes en memoria con la captura del 15/12/2026 a las 10:0
 
 ## Rediseño por período · 18/12/2026
 
-Los botones usan vistas precalculadas de la misma captura y selección de IA. Navegar entre tiendas, páginas y detalle no consulta Sheets ni el modelo. Conservar hasta 16 reportes abiertos durante una hora, con acceso limitado al usuario, chat, bot y mensaje originales.
+Los botones usan vistas precalculadas de la misma captura. Navegar entre tiendas, páginas y detalle no consulta Sheets ni el modelo. Conservar hasta 16 reportes abiertos durante una hora, con acceso limitado al usuario, chat, bot y mensaje originales.
 
 - Diario. Mostrar directas, apartadas y devoluciones, diferencias contra cuatro días equivalentes por tienda y contexto semanal y mensual. En Grupos, Sacar a piso y Faltantes, cruzar los grupos movidos en el día con demanda de 30 días y saldo de la captura. Probar la próxima apertura y los cierres sin registros.
 
@@ -92,7 +92,11 @@ Abrir desde /report y elegir tienda en cada vista. Se reutiliza la captura del d
 - Sacar hoy y Novedades. Buscar coincidencias del grupo y talla en los últimos 7 días o de otros grupos con el mismo tipo, talla y color en dos fechas distintas. Mostrar una variante por grupo y sección. M y N numéricos positivos indican precio definido. Sugerido, vacío o cero indica novedad. Errores y negativos requieren verificación.
 - Rotar. Revisar grupos sin movimientos registrados en 30 días y vistos en al menos dos capturas, junto con una alternativa del mismo tipo. Trasladar exige demanda repetida del mismo grupo y talla, sin stock local ni movimiento reciente de esa talla en origen.
 - Verificar. Rodeo o History requieren en-display. Depósitos y Mesanina requieren una ubicación válida para recomendar movimientos. Preguntar por la ubicación real de los casos dudosos.
-- Solo el botón 💰 Priorizar qué sacar con IA permite gasto en esta sección. Enviar como máximo tres alternativas por tienda con competencia, validar los IDs elegidos y reutilizar la selección por captura, corte y evidencia. Sin alternativas suficientes, usar el orden local. Los otros reportes conservan su política de IA.
+- Todos los reportes de Telegram abren sin IA. El menú Analista comercial agrupa Prioridades de hoy, Estrategia semanal y Evaluar oportunidades. Solo 💰 envía a Gemini un resumen de señales y candidatos. Se validan identificadores y se conservan hasta cinco decisiones por análisis. La caché distingue modelo, instrucciones, evidencia y captura. Si falla el modelo se muestra el resultado local.
+- Los modelos se configuran por función mediante `GEMINI_REPORT_MODEL` (gemini-4-neon), `GEMINI_COMMAND_MODEL` y `GEMINI_RECEIPT_MODEL` (gemini-3.5-flash-lite). El webhook ya no usa `GEMINI_MODEL` para estas tareas.
+- Categorías y tipos agrupa cada tipo dentro de su categoría padre. El dato faltante del tipo solo se recupera si el código es único y coincide el grupo. La categoría padre requiere una relación histórica inequívoca.
+- Sin exhibir incluye los grupos guardados de cada tienda. Sacar hoy distingue reposición de talla, prueba de otra talla y prueba por similitud. Para traslados por tipo y talla se exige demanda en dos fechas, ausencia de saldo local y al menos dos unidades elegibles en origen. Compras señala faltantes con movimientos en dos fechas, sin proponer cantidades.
+- Seguimiento conserva durante 30 días los códigos destacados del resumen de Oportunidades entregado. Busca una captura posterior en piso y cuenta movimientos posteriores a esa fecha. La asociación temporal no demuestra causalidad.
 
 ## Reglas de negocio y fuentes
 

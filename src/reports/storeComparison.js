@@ -30,8 +30,9 @@ function storeComparison(snapshot, store, comparison, aligned = true) {
   const groupLines = groups.map(row => {
     const sales = byGroup.get(row.name) || [];
     const parents = [...new Set(sales.map(parent))];
+    const types = [...new Set(sales.map(row => row.category).filter(value => value && !isSheetError(value)))];
     const direct = sum(sales.filter(sale => sale.op === 'Venta Directa' || sale.pairedWithdrawalRow));
-    const mix = sales.length ? ` · ${parents.join(', ')} · ${direct} directas y ${row.units - direct} apartadas` : '';
+    const mix = sales.length ? ` · ${[...parents, ...types].join(' · ')} · ${direct} directas y ${row.units - direct} apartadas` : '';
     return `Grupo ${describe(row)}${mix}`;
   });
   return { store, period, current, previous, local, header, changes,
