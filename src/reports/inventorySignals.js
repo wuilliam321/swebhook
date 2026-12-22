@@ -45,11 +45,10 @@ function inventorySignals({ store, stock, local, blocked, week, month, catalog, 
     if (!priced.length || !latest.length || latest.some(row => !size(catalog.get(row.code) || {}))) continue;
     const sizes = rank(latest, row => size(catalog.get(row.code)));
     if (priced.some(row => sizes.some(item => item.name === size(row)))) continue;
-    trials.push({ row: first, hidden: true, trial: true, units: sum(latest), frequency: days(latest),
-      text: `Probar otras tallas · Grupo ${group} · ${first.type}\n` +
+    trials.push({ row: first, trial: true, units: sum(latest), frequency: days(latest),
+      text: `Probar una talla · Grupo ${group} · ${first.type}\n` +
         `En 7 días · ${sizes.map(item => item.name + ' ×' + item.units).join(', ')}. Sin exhibir.\n` +
-        priced.map(row => `${row.code} talla ${row.size} · ${row.location}`).join('\n') +
-        '\nDemanda de estas otras tallas por confirmar.' });
+        `${first.code} talla ${first.size} · ${first.sourceStore} · ${first.location}\nDemanda de esta talla por confirmar.` });
   }
   const soldBySize = groupBy(week.movements.filter(row => catalog.has(row.code) && catalog.get(row.code).group === row.group), row => typeSize(catalog.get(row.code)));
   const transfers = [];
@@ -63,7 +62,7 @@ function inventorySignals({ store, stock, local, blocked, week, month, catalog, 
     if (here.length || days(rows) < 2) continue;
     const origin = (stockBySize.get(key) || []).filter(row => storeStock(row) !== store &&
       validLocation(row) && row.priceStatus === 'defined' && clean(row.group) && !otherSales.has(style(row)) &&
-      !blocked.has(row.group) && !badOrigin.has(JSON.stringify([storeStock(row), row.group])));
+      !groups.has(row.group) && !blocked.has(row.group) && !badOrigin.has(JSON.stringify([storeStock(row), row.group])));
     const options = [...groupBy(origin, style).values()].filter(items => units(items) >= 2)
       .sort((a, b) => units(b) - units(a));
     if (!options.length) continue;

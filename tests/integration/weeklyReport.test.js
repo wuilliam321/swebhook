@@ -60,6 +60,11 @@ const valueRanges = [
   range(['CODIGO'], [['X'], ['X'], ['A'], ['A']]),
   range(['Proveedor', 'Codigo Proveedor'], [['Proveedor X', 'R-1'], ['Proveedor X', 'R-1'], ['Proveedor A', 'R-1'], ['Proveedor A', 'R-2']]),
   range(['Precio Sugerido BCV', 'Precio Sugerido $'], [[90, 60], ['sugerido: 60', 50], [30, 20], [70, 50]]),
+  range(['CONFIG', 'VALUE'], [['P25', 65], ['P50', 152], ['P75', 282], ['P90', 381.8]]),
+  range(['CODIGO', 'GRUPO', 'Estado', 'Fecha_Ingreso'], stock.map(([code,, group]) => [code, group, 'DISPONIBLE', dateSerial(code === 'B' ? '2025-01-07' : '2026-10-01')])),
+  range(['Fecha_Venta', 'Costo_Total_Item'], stock.map(() => ['', 10])),
+  range(['Tienda'], stock.map(() => ['Rodeo'])),
+  range(['Categoria', 'Categoria_Padre'], stock.map(row => [row[1], 'VESTIDOS'])),
 ];
 
 const route = app._router.stack.find(layer => layer.route?.path === '/telegram').route.stack[0].handle;
@@ -144,6 +149,7 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(prompts).toHaveLength(0);
     expect(axios.get).toHaveBeenCalledTimes(1);
     const cache = JSON.parse(await fs.readFile(join(directory, 'snapshot.json'), 'utf8'));
+    expect(cache.snapshot.aging.thresholds).toEqual([65, 152, 282, 381.8]);
     expect(cache.snapshot.inventory.map(item => item.priceStatus)).toEqual(['defined', 'new', 'defined', 'defined']);
     expect(await requestReport('10')).toContain('Google Gemini');
     expect(reportButtons()).toContain('💰 Estrategia semanal');
@@ -159,13 +165,14 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(first).toContain('Sin categoría válida (1)');
     expect(first).toContain('History: sin registros');
     expect(first).toContain('Reponer en piso');
+    expect(first).toContain('verificar reserva o promoción antes de exhibir');
     expect(first).not.toContain('Revisar display en History');
     expect(first).toContain('Deposito/Rodeo, rod-25');
     expect(first).not.toContain('Mesanina/Rodeo, rod-39');
     expect(first).not.toContain('Evaluar una prueba de publicidad');
     expect(axios.get).toHaveBeenCalledTimes(1);
     expect(accessToken).toHaveBeenCalledWith({ readOnly: true, timeout: 10000 });
-    expect(axios.get.mock.calls[0][1].params.getAll('ranges')).toHaveLength(14);
+    expect(axios.get.mock.calls[0][1].params.getAll('ranges')).toHaveLength(19);
     expect(await fs.readFile(join(directory, 'snapshot.json'), 'utf8')).not.toContain('doc-interno');
     expect(prompts).toHaveLength(0);
     const weeklySummary = await requestReport('1');
@@ -528,13 +535,13 @@ test('semanal separa días de la semana distintos y abonos de evidencia de rotac
   expect(renderWeeklySummary(report, [])).toContain('Prendas en 7 días: 15 vs 4 · base parcial');
 });
 
-test('mensual computa exposición por tienda y variante, con faltantes entre capturas', () => {
+test('mensual computa exposición por tienda y grupo, con faltantes entre capturas', () => {
   const snapshot = { capturedAt: '2026-03-31T22:30:00Z', inventory: [], sales: [
     { date: '2026-02-01', op: 'Venta Directa', qty: 1, store: 'Rodeo', code: 'A', group: '100', parent: 'VESTIDOS' },
     { date: '2026-03-31', op: 'Venta Directa', qty: 1, store: 'Rodeo', code: 'A', group: '100', parent: 'VESTIDOS' },
     { date: '2026-03-31', op: 'Abono', qty: 0, store: 'History', code: 'B' },
   ] };
-  const items = [{ code: 'A', store: 'History', available: 1 }, { code: 'A', store: 'Rodeo', available: 1 }];
+  const items = ['History', 'Rodeo'].map(store => ({ code: 'B', group: '100', store, available: 1 }));
   const history = [{ date: '2026-03-01', items }, { date: '2026-03-25', items }];
   const report = buildMonthlyReport(snapshot, history, '2026-03-31');
   expect(report.comparison.previous.to).toBe('2026-02-28');

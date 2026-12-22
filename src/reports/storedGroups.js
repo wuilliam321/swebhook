@@ -55,7 +55,7 @@ function findStoredGroups(snapshot, recent, previous, history = []) {
       const held = local.filter(row => eligible.has(row) && validLocation(row));
       const observed = observations.get(group) || [];
       if (!units && !displayed.length && !observed.length) continue;
-      const uncertain = sales.some(sale => !byCode.has(sale.code) && !rows.length) || local.length !== displayed.length + held.length || rows.some(row => !storeStock(row));
+      const uncertain = local.some(row => row.checkState) || sales.some(sale => !byCode.has(sale.code) && !rows.length) || local.length !== displayed.length + held.length || rows.some(row => !storeStock(row));
       if (uncertain && units) unverified.push(group);
       const bySize = groupBy(sales, sizeOf);
       const bySku = groupBy(sales, row => row.code);
@@ -68,12 +68,11 @@ function findStoredGroups(snapshot, recent, previous, history = []) {
           match: exact ? 2 : demand.length ? 1 : 0, frequency: soldDates.length,
           latest: soldDates.at(-1) || '', demand: sum(demand) };
       }).sort(priority);
-      const best = variants.find(row => !row.display && (!row.priceStatus || row.priceStatus === 'defined') && (!displayed.length || row.match === 2 ||
-        (row.match && !displayed.some(item => normalizeSize(item.size) === row.size))));
+      const best = !displayed.length && variants.find(row => !row.display && (!row.priceStatus || row.priceStatus === 'defined'));
       const missing = [];
       for (const [size, demand] of bySize) {
         if (!size || variants.some(row => row.size === size)) continue;
-        const other = rows.find(row => eligible.has(row) && storeStock(row) && storeStock(row) !== store &&
+        const other = rows.find(row => !row.checkState && eligible.has(row) && storeStock(row) && storeStock(row) !== store &&
           validLocation(row) && (!row.priceStatus || row.priceStatus === 'defined') && normalizeSize(row.size) === size);
         missing.push({ size, units: sum(demand), frequency: dates(demand).length, other });
       }
@@ -83,7 +82,7 @@ function findStoredGroups(snapshot, recent, previous, history = []) {
       const firstSeen = observed[0];
       const followUp = soldDates.find(date => date > firstSeen);
       const candidate = !uncertain && units > 0 && !displayed.length && Boolean(best);
-      const move = !uncertain && units > 0 ? best : undefined;
+      const move = candidate ? best : undefined;
       const campaign = !uncertain && !move && variants.find(row => row.display && (!row.priceStatus || row.priceStatus === 'defined') && row.size && row.frequency >= 2 && row.available >= 2);
       cards.push({ group, store, parent, units, variants, observed, followUp, uncertain, missing, candidate, move, campaign,
         slow: !incomplete && movements.length > 0 && !units && displayed.length > 0 && observed.length >= 2 && !uncertain,
@@ -106,6 +105,7 @@ function findStoredGroups(snapshot, recent, previous, history = []) {
 }
 
 function moveLabel(row) {
+  if (row.critical) return `${row.age} días desde ingreso · verificar reserva o promoción antes de exhibir`;
   if (row.match === 2) return 'Reponer en piso';
   return row.match ? 'Exhibir talla demandada' : 'Probar otra talla o variante';
 }

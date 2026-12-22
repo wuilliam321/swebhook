@@ -1,3 +1,4 @@
+const { prepareAging } = require('../reports/aging');
 const axios = require('axios').default;
 const { accessToken } = require('./sheetsExpenses');
 
@@ -17,6 +18,11 @@ const columns = [
   ['Compras!A2:A', ['CODIGO']],
   ['Compras!M2:N', ['Proveedor', 'Codigo Proveedor']],
   ["'Inventario en Tienda'!M2:N", ['Precio Sugerido BCV', 'Precio Sugerido $']],
+  ['CONFIG_INVENTARIO!A1:B5', ['CONFIG', 'VALUE']],
+  ['STAGING_INVENTARIO!A1:D', ['CODIGO', 'GRUPO', 'Estado', 'Fecha_Ingreso']],
+  ['STAGING_INVENTARIO!F1:G', ['Fecha_Venta', 'Costo_Total_Item']],
+  ['STAGING_INVENTARIO!I1:I', ['Tienda']],
+  ['STAGING_INVENTARIO!L1:M', ['Categoria', 'Categoria_Padre']],
 ];
 
 const text = value => String(value ?? '').trim();
@@ -61,10 +67,10 @@ function pairSameDayApartados(sales) {
 
 function prepareSnapshot(valueRanges, capturedAt) {
   if (valueRanges?.length !== columns.length) throw new Error('Google Sheets devolvió columnas incompletas');
-  const [codes, events, groups, categories, stockCodes, types, balances, flags, stores, removed, locations, purchaseCodes, purchaseValues, prices] =
+  const [codes, events, groups, categories, stockCodes, types, balances, flags, stores, removed, locations, purchaseCodes, purchaseValues, prices, ...agingRanges] =
     valueRanges.map(({ values }, index) => {
       if (JSON.stringify(values?.[0]) !== JSON.stringify(columns[index][1])) {
-        if (columns[index][0].startsWith('Compras!') || columns[index][0].endsWith('!M2:N')) return null;
+        if (/^(CONFIG|STAGING)_INVENTARIO!/.test(columns[index][0]) || columns[index][0].startsWith('Compras!') || columns[index][0].endsWith('!M2:N')) return null;
         throw new Error(`Encabezado inesperado en ${columns[index][0]}`);
       }
       return values;
@@ -100,7 +106,8 @@ function prepareSnapshot(valueRanges, capturedAt) {
       sourceStore: text(stores[i + 1]?.[0]), removed: text(removed[i + 1]?.[0]), location: text(locations[i + 1]?.[0]) }];
   });
   const { pairs, ambiguousPairs } = pairSameDayApartados(sales);
-  return { capturedAt, invalidSales, ambiguousPairs, inventory,
+  const aging = prepareAging(inventory, capturedAt, agingRanges);
+  return { capturedAt, invalidSales, ambiguousPairs, inventory, aging,
     purchases: purchaseCodes && purchaseValues ? purchaseReferences(purchaseCodes, purchaseValues) : null,
     sales: sales.map(({ row, code, qty, date, op, store, group, category, parent }) => ({
       row, code, qty, date, op, store, group, category, parent, pairedWithdrawalRow: pairs.get(row) ?? null,

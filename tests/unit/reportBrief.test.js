@@ -43,7 +43,7 @@ test('recupera datos con código único y grupo coincidente sin modificar la cap
 test('seguimiento solo cuenta operaciones posteriores al primer día observado en piso', () => {
   const { followUp } = require('../../src/reports/followUp');
   const row = { group: 'G', code: 'X', store: 'Rodeo', date: prior, size: 'M' };
-  const history = [{ date: '2026-12-19', items: [row] }];
+  const history = [{ date: '2026-12-19', items: [{ ...row, code: 'Y', size: 'S' }] }];
   const sales = ['2026-12-18', '2026-12-19', '2026-12-21'].map(day => ({ ...row, date: day, op: 'Apartado', qty: 1 }));
   const result = followUp([row], 'Rodeo', date, history, sales);
   expect(result[0]).toContain('Prendas posteriores · 1. Días hasta el primer movimiento · 2.');

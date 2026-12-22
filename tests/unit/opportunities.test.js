@@ -57,8 +57,9 @@ test('separa grupos totalmente guardados de tallas sin exhibir en la tienda', ()
   const section = name => report.views[report.labels.indexOf(name)][0].join('\n');
   expect(section('Sin exhibir')).toContain('Grupo C');
   expect(section('Sin exhibir')).not.toContain('Grupo B');
-  expect(section('Reponer tallas')).toContain('Grupo B');
-  expect(section('Reponer tallas')).not.toContain('Grupo C');
+  expect(report.labels).not.toContain('Reponer tallas');
+  expect(section('Sacar hoy')).not.toContain('Grupo B');
+  expect(section('Trasladar')).not.toContain('Grupo B');
 });
 
 test('recupera el grupo guardado aunque cambie la talla y separa faltantes de compras', () => {
@@ -68,7 +69,7 @@ test('recupera el grupo guardado aunque cambie la talla y separa faltantes de co
   ] }, cut);
   const show = label => report.views[report.labels.indexOf(label)][0].join('\n');
   expect(show('Sin exhibir')).toContain('Grupo Z');
-  expect(show('Sacar hoy')).toContain('Probar otras tallas · Grupo A');
+  expect(show('Sacar hoy')).toContain('Probar una talla · Grupo A');
   expect(show('Sacar hoy')).not.toContain('A3');
   expect(show('Compras')).toContain('CHAQUETA L');
   expect(show('Tallas')).toContain('talla L · 2 en 7 días · 0 en piso');
@@ -101,4 +102,23 @@ test('si falla la entrega del análisis se restaura el resumen y se reutiliza el
   await tap();
   expect(select).toHaveBeenCalledTimes(1);
   expect(sendReportPage.mock.calls.at(-1)[1]).toBe('Análisis listo');
+});
+
+test('5453 S en piso cubre 5452 en Rodeo aunque se vendan dos L y quede 5459 en depósito', () => {
+  const data = { capturedAt: snapshot.capturedAt,
+    sales: sales.map(row => ({ ...row, group: '5452', code: '5459' })),
+    inventory: [
+      item('5453', { group: '5452', size: 'S', sourceStore: 'Rodeo', location: 'en-display' }),
+      item('5459', { group: '5452', sourceStore: 'Deposito/Rodeo', location: 'rod-depo-02' }),
+      item('5460', { group: '5452', sourceStore: 'Deposito/History', location: 'hist-01' }),
+    ] };
+  const report = buildOpportunities(data, cut);
+  for (const label of ['Sin exhibir', 'Sacar hoy', 'Trasladar']) {
+    expect(report.views[report.labels.indexOf(label)][0].join('')).not.toContain('5452');
+  }
+  expect(report.views[report.labels.indexOf('Sin exhibir')][1].join('')).toContain('5452');
+  const weekly = require('../../src/reports/weekly').buildWeeklyReport(data, cut);
+  expect(weekly.storedGroups[0].cards[0]).toMatchObject({ group: '5452', floor: 1, candidate: false });
+  expect(weekly.storedGroups[0].candidates).toEqual([]);
+  expect(weekly.actions.choices.some(row => row.type === 'exhibir')).toBe(false);
 });

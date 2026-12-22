@@ -1,3 +1,4 @@
+const { agingReport } = require('./aging');
 const { commercialBrief } = require('./brief');
 const { inventorySignals, clean, size, days, validLocation } = require('./inventorySignals');
 const { businessDate, shiftDate } = require('./dates');
@@ -52,15 +53,18 @@ function evaluateStore(store, snapshot, cut, history, catalog, stock, references
   const byGroup = groupBy(month.movements, sale => sale.group);
   const local = stock.filter(row => storeStock(row) === store);
   const display = local.filter(onDisplay);
+  const localGroups = new Set(local.map(row => row.group));
   const visibleGroups = new Set(display.map(row => row.group));
-  const exposed = new Set(display.map(style));
   const alternatives = groupBy(display, similar);
   const verify = [];
   const blocked = new Set();
-  const badOrigin = new Set(stock.filter(row => !onDisplay(row) && !validLocation(row))
+  const badOrigin = new Set(stock.filter(row => row.checkState || (!onDisplay(row) && !validLocation(row)))
     .map(row => JSON.stringify([storeStock(row), row.group])));
   for (const row of local) {
-    if (!onDisplay(row) && !validLocation(row)) {
+    if (row.checkState) {
+      verify.push(`Datos discordantes en STAGING_INVENTARIO. Confirmar grupo y saldo.\n${describe(row)}`);
+      blocked.add(row.group);
+    } else if (!onDisplay(row) && !validLocation(row)) {
       verify.push(`¿Dónde está realmente?\n${describe(row)}`);
       blocked.add(row.group);
     } else if (!row.priceStatus || row.priceStatus === 'verify' || !clean(row.group)) {
@@ -75,7 +79,7 @@ function evaluateStore(store, snapshot, cut, history, catalog, stock, references
     ['Venta Directa', 'Apartado'].includes(sale.op)).map(sale => style({ group: sale.group, size: lookup(sale)?.size })));
   const candidates = [];
   for (const row of stock) {
-    if (!validLocation(row) || !style(row) || blocked.has(row.group) || exposed.has(style(row))) continue;
+    if (!validLocation(row) || !style(row) || blocked.has(row.group) || visibleGroups.has(row.group)) continue;
     const origin = storeStock(row);
     const transfer = origin !== store;
     if (badOrigin.has(JSON.stringify([origin, row.group]))) continue;
@@ -88,13 +92,12 @@ function evaluateStore(store, snapshot, cut, history, catalog, stock, references
     if (!latest.length || (!same && days(latest) < 2)) continue;
     const earlier = demand.filter(sale => sale.date >= previous && sale.date < recent);
     const floor = similar(row) ? alternatives.get(similar(row))?.length || 0 : null;
-    if (transfer && (otherSales.has(style(row)) || !same || days(latest) < 2 || local.some(item => style(item) === style(row)))) continue;
+    if (transfer && (otherSales.has(style(row)) || !same || days(latest) < 2 || localGroups.has(row.group))) continue;
     const match = same ? 'Mismo grupo y talla' : 'Otros grupos del mismo tipo, talla y color';
     const reason = `${match} · ${sum(latest)} en 7 días${comparable ? ` vs ${sum(earlier)}` : ' (base parcial)'} · ${days(latest)} fechas · ${sum(demand)} en 30 días.`;
     const context = floor === null ? '' : ` ${floor} variantes similares en piso.`;
-    const hidden = !visibleGroups.has(row.group);
-    const action = hidden ? 'Grupo sin exhibir' : 'Falta esta talla';
-    candidates.push({ row, transfer, same, hidden, frequency: days(latest), units: sum(latest), floor,
+    const action = transfer ? 'Sin exhibir en destino' : 'Grupo sin exhibir';
+    candidates.push({ row, transfer, same, frequency: days(latest), units: sum(latest), floor,
       text: `${action} · ${describe(row)}\n${reason}${context}` });
   }
   candidates.sort((a, b) => Number(b.same) - Number(a.same) || b.frequency - a.frequency ||
@@ -106,6 +109,11 @@ function evaluateStore(store, snapshot, cut, history, catalog, stock, references
   const floor = best([...priced.filter(item => item.same), ...signals.trials, ...priced.filter(item => !item.same)]);
   const newItems = best(candidates.filter(item => !item.transfer && item.row.priceStatus === 'new'));
   const transfers = best([...candidates.filter(item => item.transfer), ...signals.transfers]);
+  for (const item of [...floor, ...transfers]) {
+    if (item.row.critical) {
+      item.text += `\n${item.row.age} días desde ingreso. Confirmar reserva o promoción antes de mover.`;
+    }
+  }
   const rotate = [];
   const used = new Set();
   const groups = groupBy(display, row => row.group);
@@ -126,7 +134,8 @@ function evaluateStore(store, snapshot, cut, history, catalog, stock, references
     ['Grupos', sale => clean(sale.group)], ['Tallas', sale => size(lookup(sale) || {})],
     ['Colores', sale => clean(lookup(sale)?.color)], ['Proveedor y referencia', sale => references.get(sale.code)],
   ]);
-  return { store, signals, floor, newItems, transfers, verify, rotate, trends };
+  const aging = agingReport(snapshot.aging, store, local, signals.hidden, month.movements, history);
+  return { store, aging, signals, floor, newItems, transfers, verify, rotate, trends };
 }
 
 function buildOpportunities(snapshot, cut, history = [], saved = []) {
@@ -140,27 +149,27 @@ function buildOpportunities(snapshot, cut, history = [], saved = []) {
   const missingPrice = stock.length && stock.every(row => !row.priceStatus || row.priceStatus === 'verify');
   const title = `🎯 Oportunidades de inventario · ${cut}\nCaptura ${dateTime.format(new Date(snapshot.capturedAt))} (Caracas)`;
   const summary = [title, missingPrice ? 'Faltan precios válidos. Usa Actualizar captura y revisa M y N.' : '', ...results.map(shop => {
-    const hidden = shop.floor.filter(item => item.hidden);
-    const replenish = shop.floor.filter(item => !item.hidden);
-    for (const item of [replenish[0], hidden[0], shop.transfers[0]].filter(Boolean)) {
+    const hidden = shop.floor;
+    for (const item of [hidden[0], shop.transfers[0]].filter(Boolean)) {
       suggested.push({ store: shop.store, ...item.row });
     }
     const describeMove = item => {
-      if (item.trial) return item.text;
+      if (item.trial || item.row.critical) return item.text;
       const { row, same, units } = item;
-      const action = item.hidden ? 'Probar en piso' : 'Reponer talla';
+      const action = same ? 'Recuperar exhibición' : 'Probar en piso';
       const evidence = same ? 'del mismo grupo y talla' : 'de otros grupos similares';
       return `${action} · Grupo ${row.group} · ${row.type} ${row.size}\nCódigo ${row.code} · ${row.sourceStore} · ${row.location}\n${units} ${units === 1 ? 'prenda' : 'prendas'} ${evidence} en 7 días.`;
     };
-    return [`🏬 ${shop.store} · sugerencias para sacar`, `Grupos guardados con precio · ${shop.signals.hidden.filter(item => item.priced).length} · probar ${hidden.length}\nGrupos con tallas por reponer · ${replenish.length}`,
-      `${shop.newItems.length} novedades con precio pendiente · ${shop.verify.length} códigos por verificar`,
-      replenish.length && '\n' + describeMove(replenish[0]),
+    return [`🏬 ${shop.store} · sugerencias para sacar`, `Grupos guardados con precio · ${shop.signals.hidden.filter(item => item.priced).length} · evaluar ${hidden.length}`,
+      `${shop.newItems.length} posibles lanzamientos · ${shop.verify.length} códigos por verificar`,
+      shop.aging.summary,
       hidden.length && '\n' + describeMove(hidden[0]),
       shop.transfers.length && '\nTraslado a evaluar · ' + shop.transfers[0].text,
       !shop.floor.length && (shop.verify.length ? 'Confirmar ubicaciones y precios antes de descartar oportunidades.' : 'Sin sugerencias confirmadas para sacar.')].filter(Boolean).join('\n');
   }), analyses.length ? '💰 envía resúmenes comerciales a Gemini y puede consumir tokens.' : 'Selección local · sin consumo de IA.'].filter(Boolean).join('\n\n');
   const detail = [title, ...results.map(shop => `${shop.store} · ${shop.rotate.length} rotaciones · ${shop.transfers.length} traslados por evaluar`),
     'Demanda registrada en ventas directas y apartados. Las coincidencias con otros grupos son pruebas de exhibición.',
+    'Un código en piso representa todo el grupo en esa tienda. Las demás tallas son respaldo.',
     'Las novedades requieren definir precio. Verificar reúne ubicaciones o precios dudosos.'].join('\n\n');
   const period = createPeriods(snapshot.sales);
   const week = compareWeek(period(shiftDate(cut, -6), cut), period(shiftDate(cut, -13), shiftDate(cut, -7)));
@@ -169,15 +178,15 @@ function buildOpportunities(snapshot, cut, history = [], saved = []) {
     Tendencias: results.map(shop => shop.trends),
     'Sacar hoy': results.map(shop => shop.floor.map(item => item.text)),
     'Sin exhibir': results.map(shop => shop.signals.hidden.map(item => item.text)),
-    'Reponer tallas': results.map(shop => shop.floor.filter(item => !item.hidden).map(item => item.text)),
+    Antigüedad: results.map(shop => shop.aging.lines),
     Compras: results.map(shop => shop.signals.purchases.map(item => item.text)),
     Tallas: results.map(shop => shop.signals.gaps.map(item => item.text)),
-    Novedades: results.map(shop => shop.newItems.map(item => `Definir precio · ${item.text}`)),
+    Novedades: results.map(shop => shop.newItems.map(item => `Validar fecha de lanzamiento y precio · ${item.text}`)),
     Rotar: results.map(shop => history.length < 2 ? ['Se necesitan capturas de al menos dos fechas para evaluar exposición.'] : shop.rotate),
     Trasladar: results.map(shop => shop.transfers.map(item => `Evaluar traslado a ${shop.store}. Confirmar disponibilidad en origen.\n${item.text}`)),
     Seguimiento: results.map(shop => {
       const lines = followUp(saved, shop.store, cut, history, snapshot.sales);
-      return lines.length ? ['Sugerencias del resumen · 30 días. Se cuenta desde el día siguiente a la primera captura en piso.', ...lines] :
+      return lines.length ? ['Sugerencias del resumen · 30 días. Se cuentan movimientos del grupo desde el día siguiente a su primera captura en piso.', ...lines] :
         ['Aún sin sugerencias anteriores para evaluar. Vuelve después de actualizar la captura otro día.'];
     }),
     Verificar: results.map(shop => shop.verify),

@@ -8,11 +8,7 @@ function groupCard(card) {
   if (card.uncertain) lines.push('Verificar ubicación o saldo antes de actuar.');
   else lines.push(`Piso ${card.floor} · guardado ${card.available}`);
   if (card.move) {
-    const suggested = new Map();
-    for (const row of card.variants) {
-      if (!row.display && (!row.priceStatus || row.priceStatus === 'defined') && row.match && !suggested.has(row.size) && (!card.floor || row === card.move)) suggested.set(row.size, `${row.code} ${row.size}`);
-    }
-    lines.push(`${moveLabel(card.move)} · ${[...suggested.values()].join(', ') || `${card.move.code} ${card.move.size}`}`);
+    lines.push(`${moveLabel(card.move)} · ${card.move.code} ${card.move.size}`);
   }
   for (const row of card.variants) {
     lines.push(`• ${row.code} ${row.size || '?'} ${row.color} ×${row.available} · ${row.sourceStore} / ${row.location}${row.reference ? ` · ${row.reference}` : ''}`);
@@ -24,7 +20,8 @@ function shortages(card) {
   if (card.uncertain) return `Grupo ${card.group} · verificar ubicación y saldo.`;
   return card.missing.map(({ size, units, frequency, other }) => {
     let action = 'Observar antes de comprar.';
-    if (other) action = `Verificar traslado de ${other.code} desde ${other.sourceStore} / ${other.location}.`;
+    if (other && card.floor) action = 'Grupo ya representado en piso. Hay saldo de esta talla en otra tienda.';
+    else if (other) action = `Verificar traslado de ${other.code} desde ${other.sourceStore} / ${other.location}.`;
     else if (frequency >= 2) action = 'Revisar compra tras confirmar reservas, depósitos, otras tiendas, plazo, costo y presupuesto.';
     const remaining = [...new Set(card.variants.map(row => row.size).filter(Boolean))];
     return `${card.store} · ${card.group} ${card.type} · falta ${size}\n${units} en ${frequency === 1 ? 'una fecha' : `${frequency} fechas`} · ${remaining.length ? `quedan ${remaining.join(', ')}` : 'sin tallas confirmadas'}. ${action}`;
