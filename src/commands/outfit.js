@@ -39,13 +39,16 @@ module.exports = {
         if (chatStates[chatId] && chatStates[chatId].state === "OUTFIT_COLLECTING") {
             const storedBotToken = chatStates[chatId].botToken || botToken;
             let queued = false;
+            let progress;
             await handleOutfitProgress({
                 chatId,
                 text: req.body.message.text,
                 chatStatesRef: chatStates,
-                sendMessage: (message, keyboard) => keyboard
-                    ? sendTelegramKeyboard(chatId, message, keyboard, storedBotToken)
-                    : sendTelegramMessage(chatId, message, storedBotToken),
+                sendMessage: (message, keyboard) => {
+                    if (keyboard) return sendTelegramKeyboard(chatId, message, keyboard, storedBotToken);
+                    if (!queued) return sendTelegramMessage(chatId, message, storedBotToken);
+                    progress = sendTelegramNotice(chatId, message, storedBotToken);
+                },
                 enqueueJob: async (jobPayload) => {
                     const payloadSummary = jobPayload.summary || buildOutfitSummary(jobPayload.pieces || {});
                     const job = {
@@ -74,6 +77,7 @@ module.exports = {
                 }
             });
             if (queued) processCommandQueue();
+            await progress;
         }
     }
 };

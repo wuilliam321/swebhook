@@ -62,12 +62,25 @@ async function cancelOperation(session, chatId, token) {
         : `✅ Operación cancelada (${session.command}).`;
     const chatStates = stateView(session, session.operationId);
     delete chatStates[chatId];
-    await updateTelegramPrompt(chatId, prompt, token);
+    void updateTelegramPrompt(chatId, prompt, token);
     try {
         await sendTelegramNotice(chatId, confirmation, token);
     } catch {
         await sendErrorNotice(chatId, confirmation, token);
     }
+}
+
+function selectionFeedback(state, value) {
+    if (value === CANCEL_BUTTON) return '⏳ Cancelando…';
+    if (state.state === 'WAITING_FOR_REPORT_OPTION') return `📊 ${value} · preparando…`;
+    if (state.state === 'OUTFIT_COLLECTING') {
+        if (state.outfit.expectingStyleInstructionsConfirmation && value === 'No') return '⏳ Preparando tu atuendo…';
+        return `✅ Atuendo · ${value}`;
+    }
+    if (state.state === 'COUPON_CONFIRM') return '⏳ Validando cupón…';
+    if (state.state === 'WAITING_FOR_STRUCTURED_EXPENSE') return '✅ Opción de gasto recibida.';
+    if (state.state.startsWith('WAITING_REIMBURSEMENT')) return '✅ Selección de reembolso recibida.';
+    return '✅ Respuesta recibida.';
 }
 
 async function telegramUpdate(req) {
@@ -82,6 +95,48 @@ async function telegramUpdate(req) {
         throw new Error('Webhook requiere bot receptor explícito');
     }
     const initialSession = sessionFor(token.split(':')[0], message.chat.id, user.id);
+    const startedAt = Date.now();
+    let answered = false;
+    const notify = async text => {
+        if (!callback) {
+            return axios.post(`https://api.telegram.org/bot${token}/sendMessage`, {
+                chat_id: message.chat.id, text, reply_parameters: { message_id: message.message_id }
+            }, { timeout: 15000 });
+        }
+        if (answered) return;
+        answered = true;
+        const dispatched = Date.now();
+        try {
+            await axios.post(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
+                callback_query_id: callback.id, text
+            }, { timeout: 15000 });
+            logEvent('callback_answered', { waitMs: dispatched - startedAt, durationMs: Date.now() - dispatched });
+        } catch (error) {
+            logEvent('callback_answer_failed', { code: error.code, status: error.response?.status });
+        }
+    };
+    if (callback?.data?.startsWith('report:')) return navigateReport(callback, token, notify);
+
+    const owner = initialSession.owner;
+    let claimed;
+    if (callback?.data?.startsWith('flow:')) {
+        const [, id, index] = callback.data.split(':');
+        const key = `${message.message_id}:${id}`;
+        const recent = owner.buttonSelections ||= new Map();
+        const previous = recent.get(key);
+        if (previous && Date.now() - previous.time < 60000) {
+            return notify(previous.data === callback.data ? '✅ Ya recibí tu selección. No necesitas repetirla.' :
+                'Ya elegiste otra opción en este teclado.');
+        }
+        const operation = owner.operations.find(item => item.prompt?.id === id && item.prompt.messageId === message.message_id);
+        const value = operation?.prompt.values?.[Number(index)];
+        if (value && operation.state && !marcar.canHandle('', operation.state)) {
+            claimed = key;
+            recent.set(key, { data: callback.data, time: Date.now() });
+            if (recent.size > 32) recent.delete(recent.keys().next().value);
+            void notify(selectionFeedback(operation.state, value));
+        }
+    }
     return serial(initialSession, async () => {
         const started = Date.now();
         let userCommand = message.text || '';
@@ -105,23 +160,6 @@ async function telegramUpdate(req) {
             updateId: req.body.update_id, conversationChanged: false };
         flushErrorNotices(message.chat.id, token);
         const work = async () => {
-            const notify = async text => {
-                if (callback) {
-                    try {
-                        await axios.post(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
-                            callback_query_id: callback.id, text
-                        }, { timeout: 15000 });
-                    } catch (error) {
-                        logEvent('callback_answer_failed', { code: error.code, status: error.response?.status });
-                    }
-                } else {
-                    await axios.post(`https://api.telegram.org/bot${token}/sendMessage`, {
-                        chat_id: message.chat.id, text,
-                        reply_parameters: { message_id: message.message_id }
-                    }, { timeout: 15000 });
-                }
-            };
-            if (callback?.data?.startsWith('report:')) return navigateReport(callback, token, notify);
             if (commandInput && !knownCommand && !cancelling) {
                 logEvent('input_rejected', { reason: 'unknown_command' });
                 await notify('⚠️ Comando no reconocido. Revisa el nombre y vuelve a enviarlo. Tus operaciones pendientes siguen disponibles.');
@@ -188,7 +226,7 @@ async function telegramUpdate(req) {
                 }
                 userCommand = prompt.values[index];
                 if (userCommand === CANCEL_BUTTON) {
-                    await notify('');
+                    void notify('⏳ Cancelando…');
                     await cancelOperation(session, message.chat.id, token);
                     return;
                 }
@@ -199,18 +237,13 @@ async function telegramUpdate(req) {
                     state.state === 'WAITING_FOR_OPENING' ||
                     (state.state === 'WAITING_FOR_CLOSING' && userCommand === '❌ No') ||
                     (state.state === 'WAITING_FOR_ASISTENCIA_ACTION' && ['🍽️ Inicia de Descanso', '🔙 Fin de Descanso'].includes(userCommand)));
-                const acknowledgment = notify(finalAnswer ? '⏳ Guardando asistencia…' : attendance ? '' : '✅ Respuesta recibida.');
-                if (!attendance) await acknowledgment;
+                void notify(finalAnswer ? '⏳ Guardando asistencia…' : attendance ? '' : selectionFeedback(state, userCommand));
                 context.inputPrompt = prompt;
                 context.conversationChanged = true;
                 if (attendance && (state.state === 'WAITING_FOR_REMINDER_CONFIRMATION' || state.state === 'WAITING_FOR_CLOSING')) {
                     context.reuseMessageId = prompt.messageId;
                 }
-                if (attendance) {
-                    context.keyboardRemoval = updateTelegramPrompt(message.chat.id, prompt, token);
-                } else {
-                    await updateTelegramPrompt(message.chat.id, prompt, token);
-                }
+                context.keyboardRemoval = updateTelegramPrompt(message.chat.id, prompt, token);
                 session.prompt = undefined;
             }
             if (!callback && userCommand === CANCEL_BUTTON && session.prompt?.values?.includes(CANCEL_BUTTON)) {
@@ -285,6 +318,7 @@ async function telegramUpdate(req) {
                 }
                 if (context.inputPrompt?.values && session.prompt) {
                     if (context.keyboardRemoval) await context.keyboardRemoval;
+                    if (claimed) owner.buttonSelections.delete(claimed);
                     await updateTelegramPrompt(message.chat.id, session.prompt, token, true);
                 }
                 await sendErrorNotice(message.chat.id,

@@ -23,7 +23,7 @@ async function updateTelegramPrompt(chatId, prompt, token, restore = false) {
 
 async function sendConversationMessage(chatId, message, keyboard, token, remove = false, editMessageId, expectsResponse = true, reportKeyboard) {
     const context = conversationContext.getStore();
-    if (context?.keyboardRemoval) await context.keyboardRemoval;
+    if (context?.session?.command === '/marcar' && context.keyboardRemoval) await context.keyboardRemoval;
     const active = context && context.session.operationId === context.operationId;
     if (expectsResponse && active && !context.reuseMessageId) await updateTelegramPrompt(chatId, context.session.prompt, token);
     const inlineKeyboard = keyboard && !keyboard.some(row => row.includes(CANCEL_BUTTON))

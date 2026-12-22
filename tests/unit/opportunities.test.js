@@ -85,3 +85,20 @@ test('traslado por tipo y talla exige reserva en origen y ausencia de saldo loca
   expect(show(2, [item('Y')])).not.toContain('Prueba por tipo y talla');
   expect(show(2, [item('Y', { group: 'X', sourceStore: 'History' })])).not.toContain('Prueba por tipo y talla');
 });
+
+test('si falla la entrega del análisis se restaura el resumen y se reutiliza el resultado', async () => {
+  sendReportPage.mockClear();
+  const report = buildOpportunities(snapshot, cut);
+  report.onSummary = jest.fn();
+  const select = jest.fn().mockResolvedValue('Análisis listo');
+  report.analyses = [{ label: 'Prioridades', select }];
+  await sendReportViews({ userId: 12, chatId: 15 }, report, '123:test');
+  const data = sendReportPage.mock.calls[0][2][0][0].callback_data;
+  const tap = () => navigateReport({ from: { id: 12 }, message: { chat: { id: 15 }, message_id: 7 }, data }, '123:test', jest.fn());
+  sendReportPage.mockResolvedValueOnce({ messageId: 7 }).mockRejectedValueOnce(new Error('error temporal'));
+  await tap();
+  expect(sendReportPage.mock.calls.at(-1)[2][0][0].text).toBe('Ver · Prioridades');
+  await tap();
+  expect(select).toHaveBeenCalledTimes(1);
+  expect(sendReportPage.mock.calls.at(-1)[1]).toBe('Análisis listo');
+});

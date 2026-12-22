@@ -13,7 +13,7 @@ jest.mock('../../src/api/sheetsExpenses', () => ({ recordExpense: jest.fn() }));
 
 const axios = require('axios').default;
 const app = require('../../src/app');
-const { sessions, updates, sessionFor, conversationContext } = require('../../src/conversations');
+const { sessions, updates, sessionFor } = require('../../src/conversations');
 const reimbursement = require('../../src/api/reimbursement');
 const { getReminders } = require('../../src/api/firebase');
 const { callAsistenciaAPI } = require('../../src/api/asistencia');
@@ -23,9 +23,7 @@ const { generateWeeklyReport } = require('../../src/reports/weeklyDelivery');
 const { callDepositoLookupAPI, callProductLookupAPI } = require('../../src/api/inventory');
 const { callCierreAPI, callPagoMovilAPI, callCasheaAbonosAPI } = require('../../src/api/pagoMovil');
 const { pendingNotices, sentReferences } = require('../../src/api/errorNotices');
-const { extractExpense } = require('../../src/expense');
-const { recordExpense } = require('../../src/api/sheetsExpenses');
-const { commandQueue, getCurrentJob, processCommandQueue } = require('../../src/queue');
+const { commandQueue, getCurrentJob } = require('../../src/queue');
 const handler = app._router.stack.find(layer => layer.route?.path === '/telegram').route.stack[0].handle;
 let sequence;
 let sent;
@@ -44,7 +42,6 @@ async function click(index, user = 1, prompt = session(user).prompt) {
   return dispatch({ update_id: ++sequence, callback_query: { id: String(++sequence), from: { id: user },
     message: { chat: { id: -100, type: 'supergroup' }, message_id: prompt.messageId }, data: `flow:${prompt.id}:${index}` } });
 }
-const reply = (text, user = 1, extra = {}) => send(text, user, { reply_to_message: { message_id: session(user).prompt?.messageId }, ...extra });
 
 beforeEach(async () => {
   await flush();
@@ -129,6 +126,8 @@ test('botón de outfit se restaura tras fallar la pregunta siguiente', async () 
     message_id: prompt.messageId,
     reply_markup: { inline_keyboard: prompt.keyboard.map(row => row.map(text => ({ text, callback_data: `flow:${prompt.id}:${prompt.values.indexOf(text)}` }))) }
   }), { timeout: 15000 });
+  expect(await click(0, 1, prompt)).toBe(200);
+  expect(session().prompt.id).not.toBe(prompt.id);
 });
 
 test.each(['/desconocido', '/pagomovil_invalido', '/cierre_invalido'])(
@@ -322,4 +321,65 @@ test.each([
     finish({ success: true, message: 'Terminó', data: {} });
     await flush();
   }
+});
+
+test.each(['/report', '/outfit'])('%s inicia una sola vez aunque Telegram tarde y haya tres toques', async command => {
+  const { callOutfitGeneratorAPI } = require('../../src/api/inventory');
+  callOutfitGeneratorAPI.mockResolvedValue({ success: false, message: 'Prueba' });
+  if (command === '/report') await send(command);
+  else await outfitBeforeFinalAnswer();
+  const prompt = session().prompt;
+  const index = prompt.values.indexOf(command === '/report' ? 'Últimos 7 días' : 'No');
+  const generate = command === '/report' ? generateWeeklyReport : callOutfitGeneratorAPI;
+  const post = axios.post.getMockImplementation();
+  const releases = [];
+  const answers = [];
+  axios.post.mockImplementation((url, payload) => {
+    if (url.endsWith('/answerCallbackQuery')) answers.push(payload.text);
+    if (url.endsWith('/answerCallbackQuery') || url.endsWith('/editMessageReplyMarkup') ||
+        (url.endsWith('/sendMessage') && payload.text.startsWith('⏳'))) {
+      return new Promise(resolve => releases.push(() => resolve(post(url, payload))));
+    }
+    return post(url, payload);
+  });
+  const taps = Array.from({ length: 3 }, () => click(index, 1, prompt));
+  await flush();
+  expect(answers[0]).toContain(command === '/report' ? 'Últimos 7 días' : 'atuendo');
+  expect(answers.filter(text => text.includes('Ya recibí'))).toHaveLength(2);
+  expect(releases).toHaveLength(5);
+  expect(generate).toHaveBeenCalledTimes(1);
+  releases.forEach(release => release());
+  await Promise.all(taps);
+  await flush();
+  expect(generate).toHaveBeenCalledTimes(1);
+  expect(commandQueue).toHaveLength(0);
+});
+
+test('un análisis pendiente no bloquea otro teclado y repetirlo no duplica la edición', async () => {
+  const { reportViews, sendReportViews } = require('../../src/reports/reportViews');
+  const report = reportViews({ cut: '2026-12-22', capturedAt: new Date(), summary: 'Resumen', detail: 'Detalle', sections: {}, stores: [] });
+  let finish;
+  const select = jest.fn(() => new Promise(resolve => { finish = resolve; }));
+  report.analyses = [{ label: 'Estrategia semanal', select }];
+  await send('/report');
+  const prompt = session().prompt;
+  await sendReportViews({ chatId: -100, userId: 1 }, report, '123456:test');
+  const message = sent.at(-1);
+  const data = message.reply_markup.inline_keyboard[0][0].callback_data;
+  const analyze = () => dispatch({ update_id: ++sequence, callback_query: {
+    id: String(++sequence), from: { id: 1 }, data, message: { ...message, chat: { id: -100, type: 'supergroup' } },
+  } });
+  const pending = analyze();
+  await flush();
+  expect(sent.at(-1).text).toContain('Estrategia semanal en proceso');
+  expect(sent.at(-1).reply_markup.inline_keyboard).toEqual([]);
+  await analyze();
+  await click(prompt.values.indexOf('Ver detalle'), 1, prompt);
+  expect(session().state.mode).toBe('detalle');
+  expect(select).toHaveBeenCalledTimes(1);
+  finish('Resultado de prueba');
+  await pending;
+  await analyze();
+  expect(sent.filter(row => row.text === 'Resultado de prueba')).toHaveLength(1);
+  expect(select).toHaveBeenCalledTimes(1);
 });

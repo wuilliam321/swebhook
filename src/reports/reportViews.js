@@ -2,6 +2,9 @@ const { randomBytes } = require('node:crypto');
 const { dateTime } = require('./format');
 const { sendReportPage } = require('../api/telegram');
 
+const { logEvent, errorDetails } = require('../conversations');
+const { sendErrorNotice } = require('../api/errorNotices');
+
 const reports = new Map();
 
 function paginate(blocks) {
@@ -61,8 +64,9 @@ async function sendReportViews(job, result, token) {
   const { text, keyboard } = pageFor(entry, job.detail ? 1 : 0, 0, 0);
   const sent = await sendReportPage(job.chatId, text, keyboard, token);
   entry.message = sent.messageId;
-  if (!job.detail) await entry.onSummary?.();
+  entry.current = `${job.detail ? 1 : 0}:0:0`;
   reports.set(id, entry);
+  if (!job.detail) await entry.onSummary?.();
   for (const [key, value] of reports) {
     if (reports.size > 16 || value.expires < Date.now()) reports.delete(key);
   }
@@ -78,20 +82,64 @@ async function navigateReport(callback, token, notify) {
       entry.bot !== token.split(':')[0] || (!priority && !entry.views[section]?.[store]?.[page])) {
     return notify('Vista vencida o de otro usuario. Abre /report.');
   }
-  if (priority) {
-    await notify(priority.result ? '' : 'Preparando prioridades…');
-    priority.result ||= priority.select();
-    const text = await priority.result;
-    const keyboard = [[{ text: 'Resumen', callback_data: `report:${id}:0:0:0` }]];
-    if (callback.message.text !== text) await sendReportPage(entry.chat, text, keyboard, token, entry.message);
-    return;
-  }
-  const { text, keyboard } = pageFor(entry, section, store, page);
-  await notify('');
-  if (callback.message.text !== text) {
-    await sendReportPage(entry.chat, text, keyboard, token, entry.message);
-    if (section === 0) await entry.onSummary?.();
-  }
+  const key = `${view}:${store}:${page}`;
+  if (entry.pending === key) return notify('⏳ Ya estoy preparando esta vista.');
+  if (entry.pending?.startsWith('priority:')) return notify('⏳ Análisis en curso. No necesitas repetirlo.');
+  if (!entry.pending && entry.current === key) return notify('✅ Ya estás en esta vista.');
+  const feedback = priority ? (priority.result ? 'Abriendo análisis…' : `🧠 ${priority.label} en proceso…`) :
+    `📊 ${entry.labels[section]}${section >= 2 ? ' · ' + entry.stores[store] : ''} · pág. ${page + 1}`;
+  void notify(feedback);
+  entry.pending = key;
+  const previous = entry.edit;
+  const edit = async () => {
+    if (previous) await previous;
+    if (entry.pending !== key || entry.current === key) return;
+    if (priority) {
+      const keyboard = [[{ text: 'Resumen', callback_data: `report:${id}:0:0:0` }]];
+      if (!priority.result) {
+        priority.result = Promise.resolve().then(priority.select).catch(error => {
+          priority.failed = true;
+          logEvent('report_analysis_failed', errorDetails(error));
+          return 'No pude completar el análisis. Vuelve al resumen para reintentar.';
+        });
+        try {
+          await sendReportPage(entry.chat, `🧠 ${priority.label} en proceso…\nNo necesitas repetir la solicitud.`, [], token, entry.message);
+          entry.current = undefined;
+        } catch (error) {
+          logEvent('report_progress_failed', errorDetails(error));
+        }
+      }
+      const text = await priority.result;
+      if (priority.failed) {
+        priority.result = undefined;
+        priority.failed = false;
+      }
+      await sendReportPage(entry.chat, text, keyboard, token, entry.message);
+    } else {
+      const { text, keyboard } = pageFor(entry, section, store, page);
+      await sendReportPage(entry.chat, text, keyboard, token, entry.message);
+      if (section === 0) await entry.onSummary?.();
+    }
+    entry.current = key;
+  };
+  const task = edit().catch(async error => {
+    logEvent('report_edit_failed', errorDetails(error));
+    if (priority && entry.current === undefined) {
+      const summary = pageFor(entry, 0, 0, 0);
+      try {
+        await sendReportPage(entry.chat, summary.text, summary.keyboard, token, entry.message);
+        entry.current = '0:0:0';
+        return;
+      } catch (restoreError) {
+        logEvent('report_restore_failed', errorDetails(restoreError));
+      }
+    }
+    await sendErrorNotice(entry.chat, 'No pude actualizar la vista. Abre /report para volver a consultar.', token);
+  }).finally(() => {
+    if (entry.edit === task) entry.pending = undefined;
+  });
+  entry.edit = task;
+  return task;
 }
 
 module.exports = { reportViews, sendReportViews, navigateReport };

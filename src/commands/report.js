@@ -106,9 +106,10 @@ module.exports = {
             enqueueJob(job);
             delete chatStates[chatId];
             // Feedback to user
-            await sendTelegramNotice(chatId, "⏳ Estamos generando tu reporte. Te lo enviaremos en cuanto esté listo. 🔒", storedBotToken);
+            const notice = sendTelegramNotice(chatId, "⏳ Estamos generando tu reporte. Te lo enviaremos en cuanto esté listo. 🔒", storedBotToken);
 
             processCommandQueue();
+            await notice;
         } else {
             await askPeriod(chatId, storedBotToken, mode, selectedCut, '⚠️ Elige una opción del teclado.\n\n');
         }
