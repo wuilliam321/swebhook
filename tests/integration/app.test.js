@@ -18,7 +18,9 @@ const reimbursement = require('../../src/api/reimbursement');
 const { getReminders } = require('../../src/api/firebase');
 const { callAsistenciaAPI } = require('../../src/api/asistencia');
 const { callSpendingAPI } = require('../../src/api/spending');
-const { callSalesReportAPI, callDepositoLookupAPI, callProductLookupAPI } = require('../../src/api/inventory');
+jest.mock('../../src/reports/weeklyDelivery', () => ({ generateWeeklyReport: jest.fn() }));
+const { generateWeeklyReport } = require('../../src/reports/weeklyDelivery');
+const { callDepositoLookupAPI, callProductLookupAPI } = require('../../src/api/inventory');
 const { callCierreAPI, callPagoMovilAPI, callCasheaAbonosAPI } = require('../../src/api/pagoMovil');
 const { pendingNotices, sentReferences } = require('../../src/api/errorNotices');
 const { extractExpense } = require('../../src/expense');
@@ -69,7 +71,7 @@ beforeEach(async () => {
   getReminders.mockResolvedValue(['Caja', 'Luces']);
   callAsistenciaAPI.mockResolvedValue({ success: true, message: 'Registrada' });
   callSpendingAPI.mockResolvedValue({ success: true, message: 'Registrado' });
-  callSalesReportAPI.mockResolvedValue({ success: true, data: 'Reporte' });
+  generateWeeklyReport.mockResolvedValue('Reporte');
   callDepositoLookupAPI.mockResolvedValue({ success: true, data: {} });
   callCierreAPI.mockResolvedValue({ success: true, message: 'Cierre' });
   callPagoMovilAPI.mockResolvedValue({ success: true, message: 'Consulta' });
@@ -306,8 +308,8 @@ test.each(['progress', 'confirmation'])('fallo de notificación %s no pierde ni 
 });
 
 test('comandos report, deposito y cierre conservan trabajo API', async () => {
-  await send('/report'); await reply('Semana pasada'); await flush();
-  expect(callSalesReportAPI).toHaveBeenCalledWith('2');
+  await send('/report'); await reply('7 días anteriores'); await flush();
+  expect(generateWeeklyReport).toHaveBeenCalledWith(expect.objectContaining({ interactive: true }));
   await send('/deposito'); await reply('DEP123'); await flush();
   expect(callDepositoLookupAPI).toHaveBeenCalledWith('DEP123');
   await send('/cierre_wuilliam'); await flush();
@@ -409,7 +411,7 @@ test('gasto encolado continúa una sola vez aunque falle el aviso', async () => 
 });
 
 test.each([
-  ['/report', 'Semana pasada', () => callSalesReportAPI],
+  ['/report', '7 días anteriores', () => generateWeeklyReport],
   ['/consulta_codigo', 'SYNTHETIC', () => callProductLookupAPI],
   ['/deposito', 'SYNTHETIC', () => callDepositoLookupAPI]
 ])('%s procesa una sola vez aunque falle el aviso de recepción', async (command, input, api) => {

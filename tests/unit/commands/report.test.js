@@ -38,7 +38,7 @@ describe('Command: Report', () => {
             cut: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
         });
         expect(sendTelegramKeyboard).toHaveBeenCalledWith(123, expect.stringContaining('¿Qué período deseas para el reporte?'),
-            expect.arrayContaining([['Semana actual', 'Semana pasada'], ['Ver detalle', 'Actualizar captura']]), 'token123');
+            expect.arrayContaining([['Últimos 7 días', '7 días anteriores'], ['Ver detalle', 'Actualizar captura']]), 'token123');
     });
 
     test('execute Step 2: should handle valid option (3 - Month)', async () => {

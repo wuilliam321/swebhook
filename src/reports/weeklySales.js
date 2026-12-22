@@ -1,5 +1,5 @@
 const { isSheetError } = require('../api/salesReportSheets');
-const { shiftDate, weekOffset } = require('./dates');
+const { shiftDate } = require('./dates');
 const { categoryName, compareRanks, compareWeek, createPeriods, rank, sum, volumeChanges } = require('./metrics');
 const { signed } = require('./format');
 
@@ -8,9 +8,8 @@ function weeklySales(snapshot, store, cut, week, previousWeek) {
   const current = period(week.summary.from, cut);
   const previous = period(previousWeek.summary.from, previousWeek.summary.to);
   const { comparable } = compareWeek(current, previous);
-  const end = shiftDate(cut, -((weekOffset(cut) + 1) % 7));
   const weeks = [3, 2, 1, 0].map(offset => {
-    const last = shiftDate(end, -7 * offset);
+    const last = shiftDate(cut, -7 * offset);
     return period(shiftDate(last, -6), last);
   });
   const parent = row => categoryName(row.parent);
@@ -64,9 +63,9 @@ function weeklySales(snapshot, store, cut, week, previousWeek) {
     notes.sort((a, b) => Number(b.startsWith(primary)) - Number(a.startsWith(primary)));
   }
   return { store, comparable, coverage, highlights, lead, notes,
-    sections: [`Semana · ${current.summary.from} a ${cut}${coverage}`,
+    sections: [`7 días · ${current.summary.from} a ${cut}${coverage}`,
       ...highlights, ...swings,
-      `Cuatro semanas completas hasta ${end} · de antigua a reciente`, ...trends,
+      `Cuatro períodos de 7 días hasta ${cut} · de antigua a reciente`, ...trends,
       `Categorías · actual${comparable ? ' vs anterior' : ''}`, ...describe(parent),
       `Grupos · ${lead || 'sin movimientos'}`, ...describe(group),
       `Proveedor y referencia · ${linked}/${sum(current.movements)} vinculadas`, ...describe(reference)] };

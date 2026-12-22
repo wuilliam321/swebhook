@@ -80,8 +80,7 @@ function compareWeek(current, previous) {
   return compareRecorded(current, previous, active.size === earlier.size && [...active].every(slot => earlier.has(slot)));
 }
 
-function toDatePeriods(period, cut) {
-  const weekStart = shiftDate(cut, -weekOffset(cut));
+function toDatePeriods(period, cut, weekStart = shiftDate(cut, -weekOffset(cut))) {
   const monthStart = `${cut.slice(0, 7)}-01`;
   const previousMonthEnd = shiftDate(monthStart, -1);
   const monthDay = Number(cut.slice(8));

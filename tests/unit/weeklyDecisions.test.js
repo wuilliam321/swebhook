@@ -3,6 +3,21 @@ const { weeklyViews } = require('../../src/reports/weeklyViews');
 const { shiftDate } = require('../../src/reports/dates');
 
 const capturedAt = '2026-12-15T14:02:00Z';
+test('las ventanas móviles incluyen siete días y cruzan el año sin solaparse', () => {
+  const cut = '2027-01-02';
+  const sales = Array.from({ length: 29 }, (_, offset) => ({
+    date: shiftDate(cut, -offset), store: 'Rodeo', group: 'G', code: 'A', parent: 'TOP',
+    op: 'Venta Directa', qty: 1 + Math.floor(offset / 7),
+  }));
+  const snapshot = { sales, inventory: [], capturedAt: '2027-01-02T22:00:00Z' };
+  const latest = buildWeeklyReport(snapshot, cut);
+  const earlier = buildWeeklyReport(snapshot, shiftDate(cut, -7));
+  expect(latest.week.current).toMatchObject({ from: '2026-12-27', to: cut, total: 7 });
+  expect(latest.week.previous).toEqual(earlier.week.current);
+  expect(earlier.week.current.total).toBe(14);
+  expect(earlier.week.previous.total).toBe(21);
+  expect(latest.analysis[0].sections.join(' ')).toContain('28 / 21 / 14 / 7');
+});
 const sale = (date, code, group, qty = 1, parent = 'SUPERIORES', store = 'Rodeo') =>
   ({ date, code, group, qty, parent, store, op: 'Venta Directa' });
 const item = (code, group, size, location, available = 1) => ({

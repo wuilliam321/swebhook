@@ -93,11 +93,11 @@ async function tap(label, prompt = reportPrompt()) {
 async function requestReport(option, previousCut = false) {
   await send('/report');
   const [period, mode] = option.split(' ');
-  const labels = ['Diario', 'Semana actual', 'Semana pasada', 'Mes actual', 'Mes pasado',
+  const labels = ['Diario', 'Últimos 7 días', '7 días anteriores', 'Mes actual', 'Mes pasado',
     'Trimestre actual', 'Trimestre pasado', 'Año actual', 'Año pasado'];
   if (mode) {
     await tap(mode === 'detalle' ? 'Ver detalle' : 'Actualizar captura');
-    expect(reportPrompt().values).not.toContain('Semana pasada');
+    expect(reportPrompt().values).toContain('7 días anteriores');
   }
   if (previousCut) await tap('Usar cierre de ayer');
   await tap(labels[Number(period)]);
@@ -133,13 +133,13 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     await tap('Ver detalle');
     const oldMenu = reportPrompt();
     await tap('Volver');
-    expect(reportPrompt().values).toContain('Semana pasada');
-    await tap('Semana actual', oldMenu);
+    expect(reportPrompt().values).toContain('7 días anteriores');
+    await tap('Últimos 7 días', oldMenu);
     expect(axios.get).not.toHaveBeenCalled();
 
     const first = await requestReport('1 detalle');
     expect(first).toContain('corte 2026-12-06');
-    expect(first).toContain('Semana: 2 frente a 3');
+    expect(first).toContain('7 días: 2 frente a 3');
     expect(first).toContain('30/11/2026–06/12/2026 vs 23/11/2026–29/11/2026');
     expect(first).toContain('Directas: 1 · Apartadas: 1 · Devoluciones aparte: 1');
     expect(first).toContain('Mes al día: 2 frente a 2');
@@ -157,7 +157,7 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(await fs.readFile(join(directory, 'snapshot.json'), 'utf8')).not.toContain('doc-interno');
     expect(prompts[0]).not.toContain('doc-interno');
     const weeklySummary = await requestReport('1');
-    expect(weeklySummary).toContain('Prendas esta semana: 2 vs 3 (-1)');
+    expect(weeklySummary).toContain('Prendas en 7 días: 2 vs 3 (-1)');
     expect(weeklySummary).toContain('Baja VESTIDOS: 1 vs 3 (-2)');
     expect(weeklySummary).toContain('Mes al día: 2 vs 2');
     expect(weeklySummary).toContain('Últimos 30 días: 5 vs 3 (+2)');
@@ -188,6 +188,12 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(fallback).not.toContain('Evaluar una prueba de publicidad');
     expect(prompts).toHaveLength(1);
     expect(fallback).not.toContain('inventado');
+    expect(axios.get).toHaveBeenCalledTimes(1);
+
+    const earlier = await requestReport('2 detalle');
+    expect(earlier).toContain('23/11/2026–29/11/2026 vs 16/11/2026–22/11/2026');
+    expect(reportButtons()).toContain('Sacar a piso');
+    expect(await requestReport('2 detalle', true)).toContain('22/11/2026–28/11/2026 vs 15/11/2026–21/11/2026');
     expect(axios.get).toHaveBeenCalledTimes(1);
 
     modelReply = '["categoria"]';
@@ -506,7 +512,7 @@ test('semanal separa días de la semana distintos y abonos de evidencia de rotac
   expect(report.week.percentage).toBeNull();
   expect(report.actions.slow).toEqual([]);
   expect(report.actions.displayGaps).toEqual(['History']);
-  expect(renderWeeklySummary(report, [])).toContain('Prendas esta semana: 15 vs 4 · base parcial');
+  expect(renderWeeklySummary(report, [])).toContain('Prendas en 7 días: 15 vs 4 · base parcial');
 });
 
 test('mensual computa exposición por tienda y variante, con faltantes entre capturas', () => {

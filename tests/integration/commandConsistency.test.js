@@ -18,7 +18,9 @@ const reimbursement = require('../../src/api/reimbursement');
 const { getReminders } = require('../../src/api/firebase');
 const { callAsistenciaAPI } = require('../../src/api/asistencia');
 const { callSpendingAPI } = require('../../src/api/spending');
-const { callSalesReportAPI, callDepositoLookupAPI, callProductLookupAPI } = require('../../src/api/inventory');
+jest.mock('../../src/reports/weeklyDelivery', () => ({ generateWeeklyReport: jest.fn() }));
+const { generateWeeklyReport } = require('../../src/reports/weeklyDelivery');
+const { callDepositoLookupAPI, callProductLookupAPI } = require('../../src/api/inventory');
 const { callCierreAPI, callPagoMovilAPI, callCasheaAbonosAPI } = require('../../src/api/pagoMovil');
 const { pendingNotices, sentReferences } = require('../../src/api/errorNotices');
 const { extractExpense } = require('../../src/expense');
@@ -69,7 +71,7 @@ beforeEach(async () => {
   getReminders.mockResolvedValue(['Caja', 'Luces']);
   callAsistenciaAPI.mockResolvedValue({ success: true, message: 'Registrada' });
   callSpendingAPI.mockResolvedValue({ success: true, message: 'Registrado' });
-  callSalesReportAPI.mockResolvedValue({ success: true, data: 'Reporte' });
+  generateWeeklyReport.mockResolvedValue('Reporte');
   callDepositoLookupAPI.mockResolvedValue({ success: true, data: {} });
   callCierreAPI.mockResolvedValue({ success: true, message: 'Cierre' });
   callPagoMovilAPI.mockResolvedValue({ success: true, message: 'Consulta' });
@@ -79,7 +81,7 @@ beforeEach(async () => {
 
 
 test.each([
-  ['/report', 'Semana pasada', () => callSalesReportAPI],
+  ['/report', '7 días anteriores', () => generateWeeklyReport],
   ['/consulta_codigo', '6400', () => callProductLookupAPI],
   ['/deposito', '6400', () => callDepositoLookupAPI]
 ])('%s encola sin abrir reply sobre aviso y conserva procesamiento si falla el aviso', async (command, input, api) => {
@@ -289,7 +291,7 @@ test('fallo de aviso al retomar no resucita reembolso que terminó en segundo pl
 });
 
 test.each([
-  ['/report', 'Semana pasada', () => callSalesReportAPI],
+  ['/report', '7 días anteriores', () => generateWeeklyReport],
   ['/consulta_codigo', '6400', () => callProductLookupAPI],
   ['/deposito', '6400', () => callDepositoLookupAPI],
   ['/gasto', '100 taxi', () => callSpendingAPI]

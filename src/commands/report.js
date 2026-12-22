@@ -4,7 +4,7 @@ const { markEffect } = require('../conversations');
 const { businessDate, shiftDate } = require('../reports/dates');
 const periods = [
     [['Diario', '0']],
-    [['Semana actual', '1'], ['Semana pasada', '2']],
+    [['Últimos 7 días', '1'], ['7 días anteriores', '2']],
     [['Mes actual', '3'], ['Mes pasado', '4']],
     [['Trimestre actual', '5'], ['Trimestre pasado', '6']],
     [['Año actual', '7'], ['Año pasado', '8']]
@@ -17,7 +17,7 @@ const previousCutButton = 'Usar cierre de ayer';
 const currentCutButton = 'Usar fecha de hoy';
 
 function askPeriod(chatId, token, mode, cut, warning = '') {
-    const keyboard = periods.map(row => row.filter(([, period]) => !mode || period !== '2').map(([label]) => label));
+    const keyboard = periods.map(row => row.map(([label]) => label));
     keyboard.push(mode ? [backButton] : [detailButton, refreshButton]);
     keyboard.push([cut === businessDate() ? previousCutButton : currentCutButton]);
     const questions = {
@@ -78,11 +78,10 @@ module.exports = {
 
         const option = periodByLabel.get(userCommand);
         const { mode } = chatState;
-        const commercial = option !== '2';
         const refresh = mode === 'actualizar';
         const detail = mode === 'detalle';
 
-        if (option && (commercial || !mode)) {
+        if (option) {
             // Enqueue a report generation job
             const job = {
                 chatId: chatId,
@@ -90,7 +89,9 @@ module.exports = {
                 originalMessageText: `/report ${option}${mode ? ` ${mode}` : ''}`,
                 jobType: 'report',
                 botToken: storedBotToken,
-                ...(commercial ? { cut: selectedCut, refresh, detail } : {})
+                cut: option === '2' ? shiftDate(selectedCut, -7) : selectedCut,
+                refresh,
+                detail
             };
 
             if (isJobDuplicate(job)) {

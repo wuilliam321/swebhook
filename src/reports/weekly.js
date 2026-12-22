@@ -61,7 +61,7 @@ function displayCoverage({ displayGaps }) {
 function buildWeeklyReport(snapshot, cut, history = []) {
   const { sales, inventory } = snapshot;
   const period = createPeriods(sales);
-  const { week, previousWeek, month, previousMonth, equalMonthDays } = toDatePeriods(period, cut);
+  const { week, previousWeek, month, previousMonth, equalMonthDays } = toDatePeriods(period, cut, shiftDate(cut, -6));
   const recent = period(shiftDate(cut, -29), cut);
   const previousRecent = period(shiftDate(cut, -59), shiftDate(cut, -30));
   const categories = rank(week.movements, row => categoryName(row.parent)).slice(0, 3);
@@ -99,7 +99,7 @@ function renderWeeklyReport(report, actions) {
   ].filter(Boolean);
   return [
     `📊 Reporte semanal · corte ${report.cut}`, '',
-    comparisonText('Semana', week), states(week.current), '',
+    comparisonText('7 días', week), states(week.current), '',
     comparisonText('Mes al día', month), '', comparisonText('Últimos 30 días', rolling30), '',
     '🏬 Por tienda', ...byStore.map(row => `• ${row.store}: ${row.current ?? 'sin registros'} vs ${row.previous ?? 'sin registros'}`),
     ...report.analysis.flatMap(row => row.highlights.map(line => `${row.store} · ${line}`)),
@@ -122,8 +122,8 @@ function renderWeeklySummary(report, actions) {
   const tied = report.groups[0]?.name.includes('empatados');
   const stock = low && report.storedGroups.find(row => row.store === low.store)?.cards.find(card => card.group === low.group);
   const alternatives = stock?.missing.length && stock.variants.length ? ` Otras tallas: ${[...new Set(stock.variants.map(row => row.size))].join(', ')}.` : '';
-  return reportSummary({ title: `📊 Semana · ${week.current.from} al ${cut}`, capturedAt,
-    headline: [compactComparison('Prendas esta semana', week), states(week.current),
+  return reportSummary({ title: `📊 7 días · ${week.current.from} al ${cut}`, capturedAt,
+    headline: [compactComparison('Prendas en 7 días', week), states(week.current),
       ...byStore.map(row => `${row.store}: ${row.current ?? 'sin registros'} vs ${row.previous ?? 'sin registros'}${report.analysis.find(item => item.store === row.store)?.coverage || ''}`),
       ...drivers.slice(0, 2), ...(!drivers.length ? changeLines(report.categoryChanges) : []),
       leader ? `Lidera ${leader.name} (${leader.units}).` : '',
