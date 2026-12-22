@@ -16,6 +16,7 @@ const columns = [
   ["'Inventario en Tienda'!AG2:AG", ['Ubic. Dep.']],
   ['Compras!A2:A', ['CODIGO']],
   ['Compras!M2:N', ['Proveedor', 'Codigo Proveedor']],
+  ["'Inventario en Tienda'!M2:N", ['Precio Sugerido BCV', 'Precio Sugerido $']],
 ];
 
 const text = value => String(value ?? '').trim();
@@ -60,10 +61,10 @@ function pairSameDayApartados(sales) {
 
 function prepareSnapshot(valueRanges, capturedAt) {
   if (valueRanges?.length !== columns.length) throw new Error('Google Sheets devolvió columnas incompletas');
-  const [codes, events, groups, categories, stockCodes, types, balances, flags, stores, removed, locations, purchaseCodes, purchaseValues] =
+  const [codes, events, groups, categories, stockCodes, types, balances, flags, stores, removed, locations, purchaseCodes, purchaseValues, prices] =
     valueRanges.map(({ values }, index) => {
       if (JSON.stringify(values?.[0]) !== JSON.stringify(columns[index][1])) {
-        if (columns[index][0].startsWith('Compras!')) return null;
+        if (columns[index][0].startsWith('Compras!') || columns[index][0].endsWith('!M2:N')) return null;
         throw new Error(`Encabezado inesperado en ${columns[index][0]}`);
       }
       return values;
@@ -91,7 +92,10 @@ function prepareSnapshot(valueRanges, capturedAt) {
     const [type, group] = types[i + 1] ?? [];
     const [size, color, , available] = balances[i + 1] ?? [];
     const [sold, reserved] = flags[i + 1] ?? [];
-    return [{ row: i + 3, code, type: text(type), group: text(group), size: text(size), color: text(color),
+    const amounts = [prices?.[i + 1]?.[0], prices?.[i + 1]?.[1]];
+    const invalid = amounts.some(value => text(value) && !/sugerido/i.test(value) && (!Number.isFinite(value) || value < 0));
+    const priceStatus = !prices || invalid ? 'verify' : amounts.every(value => value > 0) ? 'defined' : 'new';
+    return [{ priceStatus, row: i + 3, code, type: text(type), group: text(group), size: text(size), color: text(color),
       available: Number.isFinite(available) ? available : null, sold: text(sold), reserved: text(reserved),
       sourceStore: text(stores[i + 1]?.[0]), removed: text(removed[i + 1]?.[0]), location: text(locations[i + 1]?.[0]) }];
   });

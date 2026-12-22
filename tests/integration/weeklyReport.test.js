@@ -59,6 +59,7 @@ const valueRanges = [
   range(['Ubic. Dep.'], stock.map(row => [row[4]])),
   range(['CODIGO'], [['X'], ['X'], ['A'], ['A']]),
   range(['Proveedor', 'Codigo Proveedor'], [['Proveedor X', 'R-1'], ['Proveedor X', 'R-1'], ['Proveedor A', 'R-1'], ['Proveedor A', 'R-2']]),
+  range(['Precio Sugerido BCV', 'Precio Sugerido $'], [[90, 60], ['sugerido: 60', 50], [30, 20], [70, 50]]),
 ];
 
 const route = app._router.stack.find(layer => layer.route?.path === '/telegram').route.stack[0].handle;
@@ -94,7 +95,7 @@ async function requestReport(option, previousCut = false) {
   await send('/report');
   const [period, mode] = option.split(' ');
   const labels = ['Diario', 'Últimos 7 días', '7 días anteriores', 'Mes actual', 'Mes pasado',
-    'Trimestre actual', 'Trimestre pasado', 'Año actual', 'Año pasado'];
+    'Trimestre actual', 'Trimestre pasado', 'Año actual', 'Año pasado', '🎯 Oportunidades de inventario'];
   if (mode) {
     await tap(mode === 'detalle' ? 'Ver detalle' : 'Actualizar captura');
     expect(reportPrompt().values).toContain('7 días anteriores');
@@ -137,6 +138,13 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     await tap('Últimos 7 días', oldMenu);
     expect(axios.get).not.toHaveBeenCalled();
 
+    const opportunities = await requestReport('9');
+    expect(opportunities).toContain('Oportunidades de inventario');
+    expect(reportButtons()).toEqual(expect.arrayContaining(['Tendencias', 'Sacar hoy', 'Novedades', 'Rotar', 'Trasladar', 'Verificar']));
+    expect(prompts).toHaveLength(0);
+    expect(axios.get).toHaveBeenCalledTimes(1);
+    const cache = JSON.parse(await fs.readFile(join(directory, 'snapshot.json'), 'utf8'));
+    expect(cache.snapshot.inventory.map(item => item.priceStatus)).toEqual(['defined', 'new', 'defined', 'defined']);
     const first = await requestReport('1 detalle');
     expect(first).toContain('corte 2026-12-06');
     expect(first).toContain('7 días: 2 frente a 3');
@@ -153,7 +161,7 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(first).not.toContain('Evaluar una prueba de publicidad');
     expect(axios.get).toHaveBeenCalledTimes(1);
     expect(accessToken).toHaveBeenCalledWith({ readOnly: true, timeout: 10000 });
-    expect(axios.get.mock.calls[0][1].params.getAll('ranges')).toHaveLength(13);
+    expect(axios.get.mock.calls[0][1].params.getAll('ranges')).toHaveLength(14);
     expect(await fs.readFile(join(directory, 'snapshot.json'), 'utf8')).not.toContain('doc-interno');
     expect(prompts[0]).not.toContain('doc-interno');
     const weeklySummary = await requestReport('1');

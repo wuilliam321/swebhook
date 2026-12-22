@@ -84,6 +84,16 @@ Los botones usan vistas precalculadas de la misma captura y selección de IA. Na
 
 - Anual. Separar total del año y tramo común por tienda. Mostrar categorías líderes por mes, referencias, grupos y picos de ambos años con meses completos comparables. Sin año previo conservar el volumen registrado y evitar atribuir estacionalidad.
 
+## Oportunidades de inventario
+
+Abrir desde /report y elegir tienda en cada vista. Se reutiliza la captura del día y se incorporan M y N de Inventario en Tienda en el mismo lote. Si falta el precio en una captura antigua, usar Actualizar captura. Ignorar AD, AF y W.
+
+- Tendencias. Ventas directas y apartados por tienda en ventanas de 7, 14 y 30 días. Comparar solo con cobertura equivalente. Son indicios de demanda observada en ventas.
+- Sacar hoy y Novedades. Buscar coincidencias del grupo y talla en los últimos 7 días o de otros grupos con el mismo tipo, talla y color en dos fechas distintas. Mostrar una variante por grupo y sección. M y N numéricos positivos indican precio definido. Sugerido, vacío o cero indica novedad. Errores y negativos requieren verificación.
+- Rotar. Revisar grupos sin movimientos registrados en 30 días y vistos en al menos dos capturas, junto con una alternativa del mismo tipo. Trasladar exige demanda repetida del mismo grupo y talla, sin stock local ni movimiento reciente de esa talla en origen.
+- Verificar. Rodeo o History requieren en-display. Depósitos y Mesanina requieren una ubicación válida para recomendar movimientos. Preguntar por la ubicación real de los casos dudosos.
+- Solo el botón 💰 Priorizar qué sacar con IA permite gasto en esta sección. Enviar como máximo tres alternativas por tienda con competencia, validar los IDs elegidos y reutilizar la selección por captura, corte y evidencia. Sin alternativas suficientes, usar el orden local. Los otros reportes conservan su política de IA.
+
 ## Reglas de negocio y fuentes
 
 - El dueño solicita `/report` manualmente, después del cierre. El día se incluye completo. Fecha comercial en `America/Caracas`. Una tienda sin filas queda como «sin registros» hasta que exista confirmación de cierre. Marcar la fecha de la captura de inventario.

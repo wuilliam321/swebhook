@@ -3,6 +3,7 @@ const { sendTelegramKeyboard, sendTelegramNotice } = require('../api/telegram');
 const { markEffect } = require('../conversations');
 const { businessDate, shiftDate } = require('../reports/dates');
 const periods = [
+    [['🎯 Oportunidades de inventario', '9']],
     [['Diario', '0']],
     [['Últimos 7 días', '1'], ['7 días anteriores', '2']],
     [['Mes actual', '3'], ['Mes pasado', '4']],
@@ -25,7 +26,7 @@ function askPeriod(chatId, token, mode, cut, warning = '') {
         actualizar: '¿Qué reporte quieres generar con una captura actualizada?'
     };
     const question = questions[mode] ?? '¿Qué período deseas para el reporte?';
-    return sendTelegramKeyboard(chatId, `${warning}📊 ${question}\nCorte de ventas: ${cut} (Caracas).`, keyboard, token);
+    return sendTelegramKeyboard(chatId, `${warning}📊 ${question}\nCorte de ventas: ${cut} (Caracas).\nOportunidades abre sin IA. 💰 indica posible costo de IA. Los reportes por período pueden usar IA en la primera consulta.`, keyboard, token);
 }
 
 /**

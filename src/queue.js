@@ -14,7 +14,10 @@ const { generateMonthlyReport } = require('./reports/monthly');
 const { generateQuarterlyReport } = require('./reports/quarterly');
 const { generateAnnualReport } = require('./reports/annual');
 
+const { generateOpportunities } = require('./reports/opportunities');
+
 const commercialReports = new Map([
+    ['9', { label: 'de oportunidades', type: 'opportunities', generate: generateOpportunities }],
     ['0', { label: 'diario', type: 'daily', generate: generateDailyReport }],
     ...['1', '2'].map(period => [period, { label: 'semanal', type: 'weekly', generate: generateWeeklyReport }]),
     ['3', { label: 'mensual', type: 'monthly', generate: generateMonthlyReport }],

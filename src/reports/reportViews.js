@@ -32,6 +32,9 @@ function pageFor(entry, section, store, page) {
   const pages = entry.views[section][store];
   const button = (text, view, shop = 0, index = 0) => ({ text, callback_data: `report:${entry.id}:${view}:${shop}:${index}` });
   const keyboard = [];
+  if (entry.priority && (section === 0 || section === entry.priority.section)) {
+    keyboard.push([button(entry.priority.result ? 'Ver prioridades' : '💰 Priorizar qué sacar con IA', 'priority')]);
+  }
   if (pages.length > 1) {
     const controls = [];
     if (page) controls.push(button('Anterior', section, store, page - 1));
@@ -66,10 +69,19 @@ async function navigateReport(callback, token, notify) {
   const [, id, view, shop, index] = callback.data.split(':');
   const entry = reports.get(id);
   const [section, store, page] = [view, shop, index].map(Number);
+  const priority = view === 'priority' && entry?.priority;
   if (!entry || entry.expires < Date.now() || entry.user !== callback.from.id ||
       entry.chat !== callback.message.chat.id || entry.message !== callback.message.message_id ||
-      entry.bot !== token.split(':')[0] || !entry.views[section]?.[store]?.[page]) {
+      entry.bot !== token.split(':')[0] || (!priority && !entry.views[section]?.[store]?.[page])) {
     return notify('Vista vencida o de otro usuario. Abre /report.');
+  }
+  if (priority) {
+    await notify(priority.result ? '' : 'Preparando prioridades…');
+    priority.result ||= priority.select();
+    const text = await priority.result;
+    const keyboard = [[{ text: 'Resumen', callback_data: `report:${id}:0:0:0` }]];
+    if (callback.message.text !== text) await sendReportPage(entry.chat, text, keyboard, token, entry.message);
+    return;
   }
   const { text, keyboard } = pageFor(entry, section, store, page);
   await notify('');
