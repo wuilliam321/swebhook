@@ -2,9 +2,10 @@ const { agingReport } = require('./aging');
 const { commercialBrief } = require('./brief');
 const { inventorySignals, clean, size, days, validLocation } = require('./inventorySignals');
 const { businessDate, shiftDate } = require('./dates');
-const { stores, createPeriods, groupBy, sum, compareWeek, rank, categoryName, compareRanks, volumeChanges } = require('./metrics');
+const { stores, createPeriods, groupBy, sum, compareWeek } = require('./metrics');
 const { availableStock, onDisplay, storeStock } = require('./displayHistory');
 const { getReportSnapshot, getDisplayHistory } = require('./snapshot');
+const { trendLines } = require('./trends');
 const { dateTime } = require('./format');
 const { reportViews } = require('./reportViews');
 const { buildWeeklyViews } = require('./weeklyDelivery');
@@ -15,31 +16,6 @@ const style = row => clean(row.group) && size(row) && JSON.stringify([row.group,
 const similar = row => clean(row.type) && size(row) && clean(row.color) &&
   JSON.stringify([clean(row.type), size(row), clean(row.color)]);
 const describe = row => `Grupo ${row.group || '?'} · ${row.code} ${row.type} ${row.size} ${row.color}\n${row.sourceStore} · ${row.location || 'sin ubicación'} · saldo ${row.available}`;
-function trendLines(period, cut, fields) {
-  const lines = [];
-  for (const length of [7, 14, 30, 90]) {
-    const current = period(shiftDate(cut, 1 - length), cut);
-    const prior = period(shiftDate(cut, 1 - 2 * length), shiftDate(cut, -length));
-    const coverage = days(current.source);
-    const comparable = length === 7 ? compareWeek(current, prior).comparable :
-      coverage === length && days(prior.source) === length && !prior.summary.startsBeforeRecords;
-    const label = comparable ? `vs ${length} anteriores` : 'base parcial';
-    lines.push(`${length} días · ${label} · registros ${coverage}/${length} y ${days(prior.source)}/${length}`);
-    for (const [title, field] of fields) {
-      const earlier = groupBy(prior.movements, field);
-      const leaders = rank(current.movements.filter(field), field).slice(0, 4);
-      if (comparable && ['Categorías', 'Tipos'].includes(title)) {
-        const changes = volumeChanges(compareRanks(current.movements.filter(field), prior.movements.filter(field), field));
-        const signals = [changes.gain, changes.loss].filter(Boolean).map(row =>
-          `${row.change > 0 ? 'Sube' : 'Baja'} ${row.name} · ${row.units} vs ${row.prior}`);
-        if (signals.length) lines.push(signals.join('\n'));
-      }
-      if (leaders.length) lines.push(`${title}\n` + leaders.map(({ name, units }) =>
-        `${name} · ${units}${comparable ? ` vs ${sum(earlier.get(name) || [])}` : ''}`).join('\n'));
-    }
-  }
-  return lines;
-}
 
 function evaluateStore(store, snapshot, cut, history, catalog, stock, references) {
   const period = createPeriods(snapshot.sales.filter(row => row.store === store));
@@ -130,7 +106,7 @@ function evaluateStore(store, snapshot, cut, history, catalog, stock, references
     }
   }
   const trends = trendLines(period, cut, [
-    ['Categorías', sale => categoryName(sale.parent)], ['Tipos', sale => clean(sale.category) || clean(lookup(sale)?.type)],
+    ['Categorías', sale => clean(sale.parent)], ['Tipos', sale => clean(sale.category) || clean(lookup(sale)?.type)],
     ['Grupos', sale => clean(sale.group)], ['Tallas', sale => size(lookup(sale) || {})],
     ['Colores', sale => clean(lookup(sale)?.color)], ['Proveedor y referencia', sale => references.get(sale.code)],
   ]);
