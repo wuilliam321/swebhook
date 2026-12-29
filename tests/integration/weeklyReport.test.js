@@ -149,6 +149,7 @@ test('entrega resumen y detalle de cada reporte, comparte la captura y permite r
     expect(prompts).toHaveLength(0);
     expect(axios.get).toHaveBeenCalledTimes(1);
     const cache = JSON.parse(await fs.readFile(join(directory, 'snapshot.json'), 'utf8'));
+    expect(cache.snapshot.inventory[0].received).toBe(1);
     expect(cache.snapshot.aging.thresholds).toEqual([65, 152, 282, 381.8]);
     expect(cache.snapshot.inventory.map(item => item.priceStatus)).toEqual(['defined', 'new', 'defined', 'defined']);
     expect(await requestReport('10')).toContain('Google Gemini');

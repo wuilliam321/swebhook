@@ -96,12 +96,13 @@ function prepareSnapshot(valueRanges, capturedAt) {
     const code = text(rawCode);
     if (!code || isSheetError(code)) return [];
     const [type, group] = types[i + 1] ?? [];
-    const [size, color, , available] = balances[i + 1] ?? [];
+    const [size, color, received, available] = balances[i + 1] ?? [];
     const [sold, reserved] = flags[i + 1] ?? [];
     const amounts = [prices?.[i + 1]?.[0], prices?.[i + 1]?.[1]];
     const invalid = amounts.some(value => text(value) && !/sugerido/i.test(value) && (!Number.isFinite(value) || value < 0));
     const priceStatus = !prices || invalid ? 'verify' : amounts.every(value => value > 0) ? 'defined' : 'new';
     return [{ priceStatus, row: i + 3, code, type: text(type), group: text(group), size: text(size), color: text(color),
+      received: Number.isInteger(received) && received > 0 ? received : null,
       available: Number.isFinite(available) ? available : null, sold: text(sold), reserved: text(reserved),
       sourceStore: text(stores[i + 1]?.[0]), removed: text(removed[i + 1]?.[0]), location: text(locations[i + 1]?.[0]) }];
   });

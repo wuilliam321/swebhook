@@ -5,6 +5,7 @@ const { businessDate, shiftDate } = require('./dates');
 const { stores, createPeriods, groupBy, sum, compareWeek } = require('./metrics');
 const { availableStock, onDisplay, storeStock } = require('./displayHistory');
 const { getReportSnapshot, getDisplayHistory } = require('./snapshot');
+const { trendInventory, typeColor } = require('./trendInventory');
 const { trendLines } = require('./trends');
 const { dateTime } = require('./format');
 const { reportViews } = require('./reportViews');
@@ -105,10 +106,12 @@ function evaluateStore(store, snapshot, cut, history, catalog, stock, references
       rotate.push(`Revisar retiro · ${describe(outgoing)}\n${observed.length} capturas en piso y sin movimiento en ${days(month.source)}/30 días con registros. Confirmar antigüedad.\nProbar en su lugar · ${replacement.text}`);
     }
   }
+  const context = trendInventory({ snapshot, store, cut, catalog, stock, references, history });
   const trends = trendLines(period, cut, [
     ['Categorías', sale => clean(sale.parent)], ['Tipos', sale => clean(sale.category) || clean(lookup(sale)?.type)],
-    ['Grupos', sale => clean(sale.group)], ['Tallas', sale => size(lookup(sale) || {})],
-    ['Colores', sale => clean(lookup(sale)?.color)], ['Proveedor y referencia', sale => references.get(sale.code)],
+    ['Grupos', sale => clean(sale.group), context.group], ['Tallas', sale => size(lookup(sale) || {})],
+    ['Colores', sale => clean(lookup(sale)?.color)], ['Proveedor y referencia', sale => references.get(sale.code), context.reference],
+    ['Tipo y color', sale => typeColor(lookup(sale)), context.similar],
   ]);
   const aging = agingReport(snapshot.aging, store, local, signals.hidden, month.movements, history);
   return { store, aging, signals, floor, newItems, transfers, verify, rotate, trends };

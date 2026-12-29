@@ -15,7 +15,7 @@ async function readOrRefresh(date, refresh) {
     const cached = JSON.parse(await fs.readFile(file, 'utf8'));
     if (cached.snapshot?.capturedAt && Array.isArray(cached.snapshot.sales) && Array.isArray(cached.snapshot.inventory)) {
       await recordDisplayDay(directory, cached.snapshot, false);
-      if (!refresh && cached.date === date) return cached.snapshot;
+      if (!refresh && cached.date === date && cached.snapshot.inventory.every(row => 'received' in row)) return cached.snapshot;
     }
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
