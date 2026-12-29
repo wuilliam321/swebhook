@@ -75,6 +75,18 @@ describe('Telegram API - parseProductLookup', () => {
         expect(result.message).not.toContain('V123-L-Azul');
     });
 
+    test.each(['DISPONIBLE', 'VENDIDO', 'APARTADO'])('includes selected code only when available (%s)', Operacion => {
+        const selected = { ...productData, Codigo: '7598', Tienda: 'Rodeo', Operacion };
+        const other = { ...productData, Codigo: '7600', Tienda: '', Ubicacion: '' };
+        const { message } = parseProductLookup(JSON.stringify({
+            ...selected, group: '7598', groupProducts: [other, other]
+        }));
+
+        expect(message.match(/• 7598--/g) || []).toHaveLength(Operacion === 'DISPONIBLE' ? 1 : 0);
+        expect(message.match(/• 7600--/g)).toHaveLength(1);
+        expect(message).toContain('🏪 Sin tienda asignada:\n• 7600--M--Sin ubicación');
+    });
+
     test('should return error message on invalid JSON', () => {
         const result = parseProductLookup('invalid json', false);
         expect(result.message).toContain('Error al procesar la información del producto');

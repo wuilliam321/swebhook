@@ -154,13 +154,13 @@ async function sendOutfitPhoto(chatId, base64Image, caption, token = TELEGRAM_TO
 function parseProductLookup(jsonOutput, isGroupChat = false) {
     try {
         const data = JSON.parse(jsonOutput);
-        let productData = data
+        const productData = data;
         let groupProducts = [];
 
         // Check if we have a group structure or a single product
         if (data.group && data.groupProducts && Array.isArray(data.groupProducts)) {
             // We have a group structure
-            groupProducts = data.groupProducts;
+            groupProducts = [productData, ...data.groupProducts];
         }
 
         // Format the message with emoji and organized sections
@@ -170,8 +170,8 @@ function parseProductLookup(jsonOutput, isGroupChat = false) {
             `🎨 Color: ${productData.Color}`,
             `📏 Talla: ${productData.Talla}`,
             ``,
-            `🏪 Tienda: ${productData.Tienda}`,
-            `📍 Ubicación: ${productData.Ubicacion}`,
+            `🏪 Tienda: ${productData.Tienda?.trim() || 'Sin tienda asignada'}`,
+            `📍 Ubicación: ${productData.Ubicacion?.trim() || 'Sin ubicación'}`,
             ``
         ];
 
@@ -200,20 +200,19 @@ function parseProductLookup(jsonOutput, isGroupChat = false) {
                 formattedMessage.push('📦 Disponibles por Tienda:');
 
                 // Group available products by tienda
-                const productsByTienda = {};
+                const productsByTienda = Object.create(null);
                 availableProducts.forEach(product => {
-                    if (!productsByTienda[product.Tienda]) {
-                        productsByTienda[product.Tienda] = [];
+                    const tienda = product.Tienda?.trim() || 'Sin tienda asignada';
+                    if (!productsByTienda[tienda]) {
+                        productsByTienda[tienda] = new Set();
                     }
-                    productsByTienda[product.Tienda].push(product);
+                    productsByTienda[tienda].add(`• ${product.Codigo}--${product.Talla}--${product.Ubicacion?.trim() || 'Sin ubicación'}`);
                 });
 
                 // Display products grouped by tienda
                 for (const tienda in productsByTienda) {
                     formattedMessage.push(`🏪 ${tienda}:`);
-                    productsByTienda[tienda].forEach(product => {
-                        formattedMessage.push(`• ${product.Codigo}--${product.Talla}--${product.Ubicacion}`);
-                    });
+                    formattedMessage.push(...productsByTienda[tienda]);
                 }
             }
         }
