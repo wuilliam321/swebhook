@@ -1,3 +1,4 @@
+const { deliverTelegram } = require('./telegramDelivery');
 const { conversationContext, promptFor, logEvent, errorDetails, CANCEL_BUTTON } = require('../conversations');
 const axios = require('axios').default;
 const { TELEGRAM_TOKEN, MOCK_TELEGRAM, PHONE_ID, GRAPH_API_TOKEN } = require('../config');
@@ -8,14 +9,14 @@ async function updateTelegramPrompt(chatId, prompt, token, restore = false) {
     if (!prompt?.messageId || !prompt.values || MOCK_TELEGRAM) return;
     const method = restore && prompt.text ? 'editMessageText' : 'editMessageReplyMarkup';
     try {
-        await axios.post(`https://api.telegram.org/bot${token}/${method}`, {
+        await deliverTelegram(token, method, {
             ...(method === 'editMessageText' ? { text: escapeMarkdownV2(prompt.text), parse_mode: 'MarkdownV2' } : {}),
             chat_id: chatId, message_id: prompt.messageId, reply_markup: {
                 inline_keyboard: restore ? (prompt.keyboard || [prompt.values]).map(row => row.map(text => ({
                     text, callback_data: `flow:${prompt.id}:${prompt.values.indexOf(text)}`
                 }))) : []
             }
-        }, { timeout: 15000 });
+        });
     } catch (error) {
         logEvent(restore ? 'keyboard_restore_failed' : 'keyboard_cleanup_failed', { method, ...errorDetails(error) });
     }
@@ -23,7 +24,7 @@ async function updateTelegramPrompt(chatId, prompt, token, restore = false) {
 
 async function sendConversationMessage(chatId, message, keyboard, token, remove = false, editMessageId, expectsResponse = true, reportKeyboard) {
     const context = conversationContext.getStore();
-    if (context?.session?.command === '/marcar' && context.keyboardRemoval) await context.keyboardRemoval;
+    const attendance = context?.session?.command === '/marcar';
     const active = context && context.session.operationId === context.operationId;
     if (expectsResponse && active && !context.reuseMessageId) await updateTelegramPrompt(chatId, context.session.prompt, token);
     const inlineKeyboard = keyboard && !keyboard.some(row => row.includes(CANCEL_BUTTON))
@@ -52,7 +53,10 @@ async function sendConversationMessage(chatId, message, keyboard, token, remove 
         if (context?.messageId) payload.reply_parameters = { message_id: context.messageId };
     }
     const messageId = editMessageId || (prompt && keyboard && context?.reuseMessageId);
-    const method = messageId ? 'editMessageText' : 'sendMessage';
+    let method = messageId ? 'editMessageText' : 'sendMessage';
+    if (attendance && prompt && !messageId && context.messageId) {
+        payload.reply_parameters = { message_id: context.messageId, allow_sending_without_reply: true };
+    }
     if (messageId) {
         payload.message_id = messageId;
         if (!keyboard && !reportKeyboard) payload.reply_markup = { inline_keyboard: [] };
@@ -62,30 +66,24 @@ async function sendConversationMessage(chatId, message, keyboard, token, remove 
         return { success: true };
     }
     try {
+        const started = Date.now();
         let response;
-        let attempt = 0;
-        const send = async () => {
-            const started = Date.now();
-            attempt++;
-            try {
-                return await axios.post(`https://api.telegram.org/bot${token}/${method}`, payload, { timeout: 15000 });
-            } catch (error) {
-                logEvent('telegram_request_failed', { method, attempt,
-                    durationMs: Date.now() - started, ...errorDetails(error) });
-                throw error;
-            }
-        };
+        const editQuestion = !!(attendance && prompt && messageId);
         try {
-            response = await send();
+            response = await deliverTelegram(token, method, payload, editQuestion);
         } catch (error) {
-            const retryAfter = Number(error.response?.data?.parameters?.retry_after);
-            if (error.response?.status !== 429 || !Number.isFinite(retryAfter) || retryAfter <= 0) throw error;
-            logEvent('telegram_rate_limited', { retryAfter });
-            await new Promise(resolve => setTimeout(resolve, retryAfter * 1000));
-            response = await send();
+            if (!editQuestion || [401, 403, 429].includes(error.response?.status)) throw error;
+            logEvent('attendance_prompt_replaced', errorDetails(error));
+            method = 'sendMessage';
+            const replacement = { ...payload };
+            delete replacement.message_id;
+            response = await deliverTelegram(token, method, replacement);
         }
-        if (prompt && context.session.prompt === prompt) prompt.messageId = response.data.result.message_id || messageId;
-        logEvent('telegram_sent', { promptId: prompt?.id });
+        if (prompt && context.session.prompt === prompt) {
+            prompt.messageId = response.data.result.message_id || messageId;
+            prompt.sentAt = Date.now();
+        }
+        logEvent('telegram_sent', { method, promptId: prompt?.id, durationMs: Date.now() - started });
         return { success: true, messageId: response.data.result.message_id || messageId };
     } catch (error) {
         logEvent('telegram_failed', { method, ...errorDetails(error) });
@@ -119,6 +117,7 @@ async function sendAttendanceResult(chatId, message, token, messageId) {
             return await sendConversationMessage(chatId, message, null, token, true, messageId);
         } catch (error) {
             logEvent('attendance_summary_edit_failed', errorDetails(error));
+            if (errorDetails(error).status === 429) throw error;
         }
     }
     return sendTelegramMessage(chatId, message, token);

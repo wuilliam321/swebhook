@@ -13,11 +13,13 @@ services:
       - PAGOMOVIL_API_URL=http://pagomovil-api:5000
       - INVENTORY_API_URL=http://inventariodb-api:5001
       - SSH_KEY_PATH=/app/7dbimages.pem
+      - ATTENDANCE_DATA_DIR=/app/attendance-data
       - REPORT_CACHE_DIR=/app/report-cache
     volumes:
       - ./service-account-firebase.json:/app/service-account-firebase.json:ro
       - ./service-account-credentials.json:/app/service-account-credentials.json:ro
       - ../7db-images-admin/7dbimages.pem:/app/7dbimages.pem:ro
+      - attendance-data:/app/attendance-data
       - sales-report-cache:/app/report-cache
     networks:
       - 7db-family
@@ -28,4 +30,5 @@ networks:
     name: 7db-family
 
 volumes:
+  attendance-data:
   sales-report-cache:

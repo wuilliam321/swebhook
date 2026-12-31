@@ -107,7 +107,8 @@ function newOperation(session) {
 function promptFor(keyboard) {
   const context = conversationContext.getStore();
   if (!context || context.session.operationId !== context.operationId || !context.session.state) return null;
-  const prompt = { id: randomBytes(6).toString('hex'), values: keyboard?.flat(), keyboard };
+  const prefix = context.session.command === '/marcar' ? 'mark-' : '';
+  const prompt = { id: prefix + randomBytes(6).toString('hex'), values: keyboard?.flat(), keyboard };
   context.session.prompt = prompt;
   return prompt;
 }

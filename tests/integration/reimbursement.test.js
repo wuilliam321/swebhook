@@ -142,7 +142,7 @@ test('registra comprobante, datos extraídos y URL en Reembolsos; confirma al us
         await sendUpdate({ text: 'Rosario' });
         await waitUntil(() => chatStates[chatId] === undefined);
     }
-    expect(axios.get.mock.calls.filter(([url]) => url.includes('Cuentas!')).length).toBe(6);
+    expect(axios.get.mock.calls.filter(([url]) => url.includes('Cuentas!')).length).toBe(5);
     expect(axios.get.mock.calls.filter(([url]) => url.includes('Reembolsos!K1') || url.includes('Reembolsos!L1')).length).toBe(4);
     expect(axios.get.mock.calls.filter(([url]) => url.endsWith('/spreadsheets/1xIlDWHmxH4T53UTbYcAs-I1pdTeKY7nDQNyE8bOKKnk')).length).toBe(2);
     expect(axios.post.mock.calls.filter(([url]) => url.includes(':batchUpdate')).length).toBe(3);

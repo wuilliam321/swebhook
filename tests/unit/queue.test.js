@@ -52,7 +52,7 @@ describe('Unit Tests: Queue Processing and Duplicate Detection', () => {
             accion: '🌙 Salida', reminders: 'Cierra: Sí', attendanceSummary });
         callAsistenciaAPI.mockResolvedValue({ success, message: success ? 'Registrada' : 'API Error' });
         await processCommandQueue();
-        expect(callAsistenciaAPI).toHaveBeenCalledWith('Maryory', 'History', '🌙 Salida', 'Cierra: Sí');
+        expect(callAsistenciaAPI).toHaveBeenCalledWith('Maryory', 'History', '🌙 Salida', 'Cierra: Sí', undefined);
         if (success) expect(sendTelegramMessage).toHaveBeenCalledWith(123, attendanceSummary, expect.any(String));
         else {
             expect(sendErrorNotice).toHaveBeenCalledWith(123, expect.stringContaining('No pude confirmar el registro de asistencia'), expect.any(String), undefined);

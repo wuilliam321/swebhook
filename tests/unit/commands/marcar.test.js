@@ -170,7 +170,7 @@ describe('Command: Marcar', () => {
         expect(enqueueJob).not.toHaveBeenCalled();
         expect(getReminders).not.toHaveBeenCalled();
         expect(context.chatStates[123].state).toBe('WAITING_FOR_CLOSING');
-        expect(sendTelegramKeyboard).toHaveBeenCalledWith(123, '¿Estás cerrando la tienda?', [['✅ Sí', '❌ No']], 'token123');
+        expect(sendTelegramKeyboard).toHaveBeenCalledWith(123, expect.stringContaining('¿Estás cerrando la tienda?'), [['✅ Sí', '❌ No']], 'token123');
 
         context.userCommand = '✅ Sí';
         await marcarCommand.execute(context);
@@ -191,7 +191,7 @@ describe('Command: Marcar', () => {
         context.chatStates[123] = { state: 'WAITING_FOR_ASISTENCIA_ACTION', nombre: 'Ana', tienda: 'Rodeo', botToken: 'token123' };
         await marcarCommand.execute(context);
         expect(context.chatStates[123].state).toBe('WAITING_FOR_OPENING');
-        expect(sendTelegramKeyboard).toHaveBeenCalledWith(123, '¿Estás abriendo la tienda?', [['✅ Sí', '❌ No']], 'token123');
+        expect(sendTelegramKeyboard).toHaveBeenCalledWith(123, expect.stringContaining('¿Estás abriendo la tienda?'), [['✅ Sí', '❌ No']], 'token123');
 
         context.userCommand = '✅ Sí';
         await marcarCommand.execute(context);

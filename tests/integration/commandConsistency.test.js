@@ -182,7 +182,8 @@ test.each([
   expect(prompt.messageId).toBeDefined();
   await send(command);
   expect(session()).toBe(operation);
-  expect(operation.prompt).toBe(prompt);
+  if (command === '/marcar') expect(operation.prompt.text).toBe(prompt.text);
+  else expect(operation.prompt).toBe(prompt);
   expect(operation.state.state).toBe(state);
 });
 

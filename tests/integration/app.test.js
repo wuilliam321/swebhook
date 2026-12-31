@@ -4,7 +4,7 @@ process.env.TELEGRAM_TOKEN_SEPTIMODIABOUTIQUE_BOT = '123456:test';
 jest.mock('axios', () => ({ default: { post: jest.fn() } }));
 jest.mock('../../src/api/reimbursement', () => ({ ...jest.requireActual('../../src/api/reimbursement'), getEmployees: jest.fn(), getOptions: jest.fn(), downloadPhoto: jest.fn(), uploadReceipt: jest.fn(), extractReceipt: jest.fn(), appendReimbursement: jest.fn() }));
 jest.mock('../../src/api/firebase', () => ({ getReminders: jest.fn() }));
-jest.mock('../../src/api/asistencia', () => ({ callAsistenciaAPI: jest.fn() }));
+jest.mock('../../src/api/asistencia', () => ({ callAsistenciaAPI: jest.fn(), attendanceStatus: jest.fn() }));
 jest.mock('../../src/api/spending', () => ({ callSpendingAPI: jest.fn() }));
 jest.mock('../../src/api/inventory');
 jest.mock('../../src/api/pagoMovil');
@@ -16,7 +16,7 @@ const app = require('../../src/app');
 const { sessions, updates, sessionFor, conversationContext } = require('../../src/conversations');
 const reimbursement = require('../../src/api/reimbursement');
 const { getReminders } = require('../../src/api/firebase');
-const { callAsistenciaAPI } = require('../../src/api/asistencia');
+const { callAsistenciaAPI, attendanceStatus } = require('../../src/api/asistencia');
 const { callSpendingAPI } = require('../../src/api/spending');
 jest.mock('../../src/reports/weeklyDelivery', () => ({ generateWeeklyReport: jest.fn() }));
 const { generateWeeklyReport } = require('../../src/reports/weeklyDelivery');
@@ -87,7 +87,7 @@ test('tres personas completan asistencia simultáneamente sin compartir estado',
   await Promise.all([1, 2, 3].map(user => click(1, user)));
   for (let i = 0; i < 8; i++) await flush();
   expect(callAsistenciaAPI).toHaveBeenCalledTimes(3);
-  expect(callAsistenciaAPI).toHaveBeenCalledWith('Ana', 'History', '🌙 Salida', 'Cierra: No');
+  expect(callAsistenciaAPI).toHaveBeenCalledWith('Ana', 'History', '🌙 Salida', 'Cierra: No', expect.stringMatching(/^[0-9a-f]{16}$/));
   for (const user of [1, 2, 3]) expect(session(user).state).toBeUndefined();
   expect(sent.every(message => !message.reply_markup?.keyboard)).toBe(true);
 });
@@ -104,7 +104,7 @@ test('botón ajeno, antiguo y dos confirmaciones paralelas no saltan pasos', asy
   expect(session().state.state).toBe('WAITING_FOR_STORE');
 });
 
-test('marcar pregunta directamente, retira botones intermedios y sustituye pregunta final por resultado', async () => {
+test('marcar pregunta directamente, edita botones intermedios y sustituye pregunta final por resultado', async () => {
   await send('/marcar');
   expect(sent).toHaveLength(1);
   expect(sent[0].text).toContain('Selecciona tu nombre');
@@ -112,9 +112,14 @@ test('marcar pregunta directamente, retira botones intermedios y sustituye pregu
   for (const index of [0, 0, 0, 1]) {
     const prompt = session().prompt;
     await click(index);
-    if (session().state) expect(axios.post).toHaveBeenCalledWith(expect.stringContaining('/editMessageReplyMarkup'), {
-      chat_id: -100, message_id: prompt.messageId, reply_markup: { inline_keyboard: [] }
-    }, { timeout: 15000 });
+    if (session().state?.state === 'WAITING_FOR_ASISTENCIA_ACTION') {
+      expect(session().prompt.text).toContain('Ana · Rodeo');
+    }
+    if (session().state) {
+      expect(session().prompt.messageId).toBe(prompt.messageId);
+      expect(session().prompt.id).not.toBe(prompt.id);
+    }
+    expect(axios.post.mock.calls.some(([url]) => url.endsWith('/editMessageReplyMarkup'))).toBe(false);
   }
   await flush();
   expect(session().state).toBeUndefined();
@@ -159,10 +164,13 @@ test('repetir marcar retoma pregunta propia y conserva las otras personas', asyn
   const state = session(1).state;
   await Promise.all([send('/marcar', 1), send('/marcar', 1)]);
   expect(session(1).state).toBe(state);
-  expect(session(1).prompt).toBe(current);
+  expect(session(1).prompt.messageId).not.toBe(current.messageId);
+  expect(session(1).prompt.text).toBe(current.text);
   expect(session(2).state).toBe(otherState);
   expect(session(2).prompt).toBe(otherPrompt);
   await click(0, 1, current);
+  expect(session(1).state.state).toBe('WAITING_FOR_STORE');
+  await click(0);
   expect(session(1).state.state).toBe('WAITING_FOR_ASISTENCIA_ACTION');
   expect(session(2).prompt).toBe(otherPrompt);
 });
@@ -185,7 +193,7 @@ test('marcar retoma la pregunta restaurada después de un fallo de envío', asyn
   const old = session().prompt;
   const post = axios.post.getMockImplementation();
   axios.post.mockImplementation(async (url, payload) => {
-    if (url.endsWith('/sendMessage')) {
+    if (url.endsWith('/editMessageText')) {
       throw Object.assign(new Error('Too Many Requests'), { response: { status: 429 } });
     }
     return post(url, payload);
@@ -196,7 +204,9 @@ test('marcar retoma la pregunta restaurada después de un fallo de envío', asyn
   expect(session().state.state).toBe('WAITING_FOR_EMPLOYEE_NAME');
   const current = session().prompt;
   await click(0, 1, old);
-  expect(current).toEqual(old);
+  expect(current.id).not.toBe(old.id);
+  expect(session().state.state).toBe('WAITING_FOR_EMPLOYEE_NAME');
+  await click(0, 1, current);
   expect(session().state.state).toBe('WAITING_FOR_STORE');
 });
 
@@ -266,7 +276,7 @@ test('fallo de pregunta intermedia restaura recordatorios y acepta el mismo call
     message: { chat: { id: -100, type: 'supergroup' }, message_id: prompt.messageId }, data: `flow:${prompt.id}:0` } };
   const post = axios.post.getMockImplementation();
   axios.post.mockImplementation(async (url, payload) => {
-    if (url.endsWith('/editMessageText') && payload.text.includes('Luces')) throw Object.assign(new Error('timeout'), { code: 'ECONNABORTED' });
+    if (payload.text?.includes('Luces')) throw Object.assign(new Error('timeout'), { code: 'ECONNABORTED' });
     return post(url, payload);
   });
   expect(await dispatch(body)).toBe(500);
@@ -550,7 +560,7 @@ test('7/7 reconoce pulsaciones y guarda sin esperar 429 de confirmación ni bloq
     expect(recent[0][0]).toContain('/answerCallbackQuery');
     expect(recent[0][1].text).toBe('⏳ Guardando asistencia…');
     expect(recent.some(([url]) => url.endsWith('/sendMessage'))).toBe(false);
-    expect(recent.some(([url, payload]) => url.endsWith('/editMessageReplyMarkup') && payload.reply_markup.inline_keyboard.length === 0)).toBe(true);
+    expect(recent.some(([url]) => url.endsWith('/editMessageReplyMarkup'))).toBe(false);
     await click(0, 1, finalPrompt);
     expect(axios.post.mock.calls.at(-1)[1].text).toContain('ya está procesándose');
     expect(callAsistenciaAPI).toHaveBeenCalledTimes(1);
@@ -562,11 +572,14 @@ test('7/7 reconoce pulsaciones y guarda sin esperar 429 de confirmación ni bloq
     expect(axios.post.mock.calls.at(-1)[1].text).toContain('Ya quedó registrada');
     await click(0, 2, finalPrompt);
     expect(axios.post.mock.calls.at(-1)[1].text).toContain('botón ya no está disponible');
-    await send('/marcar', 2);
+    const other = send('/marcar', 2);
+    await flush();
+    expect(session(2).prompt.messageId).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(28000);
+    await other;
     for (const index of [0, 1, 3, 1]) await click(index, 2);
     await flush();
     expect(callAsistenciaAPI).toHaveBeenCalledTimes(2);
-    await jest.advanceTimersByTimeAsync(28000);
     expect(sent.some(message => message.message_id === reminderMessage && message.text.includes('Confirmó los 7 recordatorios'))).toBe(true);
     expect(callAsistenciaAPI).toHaveBeenCalledTimes(2);
   } finally {
@@ -602,47 +615,50 @@ test('respuesta lenta de answerCallbackQuery no demora guardado final', async ()
   await flush();
 });
 
-test('clic retira botones sin aviso intermedio y sin esperar respuesta del callback', async () => {
+test('cinco pulsaciones reciben respuesta inmediata durante una edición lenta', async () => {
   await send('/marcar');
   const prompt = session().prompt;
   const post = axios.post.getMockImplementation();
-  let answer;
-  let remove;
-  const before = sent.length;
-  axios.post.mockImplementation((url, payload) => {
-    if (url.endsWith('/answerCallbackQuery')) return new Promise(resolve => { answer = resolve; });
-    if (url.endsWith('/editMessageReplyMarkup')) return new Promise(resolve => { remove = resolve; });
+  let finish;
+  axios.post.mockImplementation(async (url, payload) => {
+    if (url.endsWith('/editMessageText')) await new Promise(resolve => { finish = resolve; });
     return post(url, payload);
   });
-  const request = click(0);
+  const first = click(0);
   await flush();
-  expect(remove).toBeDefined();
-  expect(answer).toBeDefined();
-  expect(axios.post).toHaveBeenCalledWith(expect.stringContaining('/answerCallbackQuery'),
-    expect.objectContaining({ text: '' }), { timeout: 15000 });
-  expect(sent).toHaveLength(before);
-  expect(session().prompt).toBeUndefined();
-  remove({ data: { result: true } });
-  expect(await request).toBe(200);
-  expect(session().state.state).toBe('WAITING_FOR_STORE');
-  expect(session().prompt.messageId).not.toBe(prompt.messageId);
-  answer({ data: { result: true } });
+  await Promise.all(Array.from({ length: 4 }, () => click(1, 1, prompt)));
+  expect(axios.post.mock.calls.filter(([url]) => url.endsWith('/answerCallbackQuery'))).toHaveLength(5);
+  expect(axios.post.mock.calls.filter(([url]) => url.endsWith('/editMessageText'))).toHaveLength(1);
+  finish();
+  expect(await first).toBe(200);
+  expect(session().state.nombre).toBe('Ana');
+  expect(session().prompt.messageId).toBe(prompt.messageId);
 });
 
-test('retiro lento del teclado final no bloquea registro de asistencia', async () => {
+test('marcado vencido reinicia con botones nuevos y rechaza el teclado anterior', async () => {
   await send('/marcar');
-  for (const index of [0, 0, 3]) await click(index);
+  await click(0);
+  const old = session().prompt;
+  old.sentAt -= 15 * 60 * 1000;
+  await send('/marcar');
+  expect(session().state.state).toBe('WAITING_FOR_EMPLOYEE_NAME');
+  await click(0, 1, old);
+  expect(session().state.state).toBe('WAITING_FOR_EMPLOYEE_NAME');
+  expect(session().prompt.messageId).not.toBe(old.messageId);
+});
+
+test('pregunta eliminada se sustituye sin perder las respuestas', async () => {
+  await send('/marcar');
+  const old = session().prompt;
   const post = axios.post.getMockImplementation();
-  let remove;
-  axios.post.mockImplementation((url, payload) => {
-    if (url.endsWith('/editMessageReplyMarkup')) return new Promise(resolve => { remove = resolve; });
+  axios.post.mockImplementation(async (url, payload) => {
+    if (url.endsWith('/editMessageText')) throw { response: { status: 400 } };
     return post(url, payload);
   });
-  expect(await click(1)).toBe(200);
-  expect(callAsistenciaAPI).toHaveBeenCalledTimes(1);
-  expect(remove).toBeDefined();
-  remove({ data: { result: true } });
-  await flush();
+  await click(0);
+  expect(session().prompt.messageId).not.toBe(old.messageId);
+  expect(session().state.nombre).toBe('Ana');
+  expect(session().state.state).toBe('WAITING_FOR_STORE');
 });
 
 test('resultado tardío de cola no hereda contexto ni sustituye preguntas pendientes', async () => {
@@ -756,4 +772,81 @@ test('reembolso distingue espera y éxito sin solicitar reply sobre avisos', asy
   expect(sent.at(-1).text).toMatch(/^✅ Reembolso de/);
   expect(sent.at(-1).reply_markup).toBeUndefined();
   expect(sent.at(-1).reply_parameters).toBeUndefined();
+});
+
+test('un reporte en curso no demora asistencia y repetir el comando durante guardado no abre otro marcado', async () => {
+  let finishReport;
+  generateWeeklyReport.mockImplementationOnce(() => new Promise(resolve => { finishReport = resolve; }));
+  await send('/report', 2);
+  await reply('7 días anteriores', 2);
+  await flush();
+  let finishSave;
+  callAsistenciaAPI.mockImplementationOnce(() => new Promise(resolve => { finishSave = resolve; }));
+  await send('/marcar');
+  for (const index of [0, 0, 1]) await click(index);
+  expect(callAsistenciaAPI).toHaveBeenCalledTimes(1);
+  await send('/marcar');
+  expect(sent.at(-1).text).toContain('procesándose');
+  expect(session().state).toBeUndefined();
+  finishSave({ success: true, message: 'registrado' });
+  finishReport('Reporte');
+  await flush();
+});
+
+test('reintenta la misma edición tras un corte sin avanzar otra pregunta', async () => {
+  await send('/marcar');
+  const post = axios.post.getMockImplementation();
+  let edits = 0;
+  axios.post.mockImplementation(async (url, payload) => {
+    if (url.endsWith('/editMessageText') && ++edits === 1) throw { code: 'ECONNRESET' };
+    return post(url, payload);
+  });
+  await click(0);
+  expect(edits).toBe(2);
+  expect(session().state.state).toBe('WAITING_FOR_STORE');
+  expect(sent.at(-1).message_id).toBe(sent[0].message_id);
+});
+
+
+test('cola persistente confirma recepción, avisa una sola demora y reconoce la escritura sin reenviar', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+  try {
+    callAsistenciaAPI.mockResolvedValueOnce({ success: true, pending: true });
+    attendanceStatus.mockResolvedValueOnce('queued').mockResolvedValueOnce('delayed')
+      .mockResolvedValueOnce('delayed').mockResolvedValueOnce('saved');
+    await send('/marcar');
+    await click(0);
+    await click(0);
+    const last = session().prompt;
+    await click(1);
+    await flush();
+    expect(sent.at(-1).text).toContain('Marcado recibido');
+    expect(sent.at(-1).message_id).toBe(last.messageId);
+    await click(1, 1, last);
+    expect(axios.post.mock.calls.at(-1)[1].text).toContain('Pendiente de sincronizar');
+    await jest.advanceTimersByTimeAsync(14000);
+    expect(sent.filter(item => item.text.includes('Avisa al encargado'))).toHaveLength(1);
+    expect(sent.some(item => item.text.includes('Inicio de descanso registrado'))).toBe(false);
+    await jest.advanceTimersByTimeAsync(16000);
+    expect(sent.at(-1).text).toContain('Inicio de descanso registrado');
+    expect(sent.at(-1).message_id).toBe(last.messageId);
+    await click(1, 1, last);
+    expect(axios.post.mock.calls.at(-1)[1].text).toContain('Ya quedó registrada');
+    expect(callAsistenciaAPI).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('sin copia de Firebase conserva el cierre y exige los recordatorios tras recuperar conexión', async () => {
+  await send('/marcar');
+  for (const index of [0, 0, 3]) await click(index);
+  const closing = session().prompt;
+  getReminders.mockRejectedValueOnce(Object.assign(new Error('offline'), { attendanceList: 'reminders' }));
+  expect(await click(0)).toBe(200);
+  expect(sent.at(-1).text).toContain('salida sigue pendiente');
+  expect(session().prompt.id).toBe(closing.id);
+  expect(callAsistenciaAPI).not.toHaveBeenCalled();
+  await click(0, 1, closing);
+  expect(session().state.pendingReminders).toEqual(['Caja', 'Luces']);
 });

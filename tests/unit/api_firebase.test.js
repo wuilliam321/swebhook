@@ -9,7 +9,7 @@ jest.mock('firebase-admin/database', () => ({
 const { getDatabase } = require('firebase-admin/database');
 const { getReminders } = require('../../src/api/firebase');
 
-test('cachea recordatorios 24 horas y comparte consultas simultáneas', async () => {
+test('cachea recordatorios hasta reiniciar y comparte consultas simultáneas', async () => {
     process.env.FIREBASE_SERVICE_ACCOUNT = '{"project_id":"test"}';
     const once = jest.fn()
         .mockResolvedValueOnce({ val: () => ({ reminder1: { title: 'Caja' } }) })
@@ -27,8 +27,8 @@ test('cachea recordatorios 24 horas y comparte consultas simultáneas', async ()
     expect(once).toHaveBeenCalledTimes(1);
 
     now += 2;
-    expect(await getReminders()).toEqual(['Caja', 'Luces']);
-    expect(once).toHaveBeenCalledTimes(2);
+    expect(await getReminders()).toEqual(['Caja']);
+    expect(once).toHaveBeenCalledTimes(1);
 
     delete process.env.FIREBASE_SERVICE_ACCOUNT;
     jest.restoreAllMocks();

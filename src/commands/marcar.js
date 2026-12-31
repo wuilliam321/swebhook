@@ -64,6 +64,7 @@ async function finishAsistencia(chatId, chatState, storedBotToken, chatStates) {
         reminders: remindersStr,
         attendanceSummary,
         jobType: 'asistencia',
+        queuedAt: Date.now(),
         botToken: storedBotToken,
         originalMessageText: `/marcar ${nombre} ${tienda} ${accion}`
     };
@@ -149,7 +150,7 @@ module.exports = {
         if (chatState.state === "WAITING_FOR_STORE") {
             chatState.tienda = userCommand;
             chatState.state = "WAITING_FOR_ASISTENCIA_ACTION";
-            await sendTelegramKeyboard(chatId, "📝 ¿Qué vas a registrar?", ACTIONS, storedBotToken);
+            await sendTelegramKeyboard(chatId, `📝 ${chatState.nombre} · ${chatState.tienda}\n¿Qué vas a registrar?`, ACTIONS, storedBotToken);
             return;
         }
 
@@ -162,12 +163,12 @@ module.exports = {
             chatState.accion = userCommand;
             if (userCommand === ENTRY) {
                 chatState.state = 'WAITING_FOR_OPENING';
-                await sendTelegramKeyboard(chatId, '¿Estás abriendo la tienda?', YES_NO_ANSWERS, storedBotToken);
+                await sendTelegramKeyboard(chatId, `${chatState.nombre} · ${chatState.tienda}\n¿Estás abriendo la tienda?`, YES_NO_ANSWERS, storedBotToken);
                 return;
             }
             if (userCommand === EXIT) {
                 chatState.state = 'WAITING_FOR_CLOSING';
-                await sendTelegramKeyboard(chatId, '¿Estás cerrando la tienda?', YES_NO_ANSWERS, storedBotToken);
+                await sendTelegramKeyboard(chatId, `${chatState.nombre} · ${chatState.tienda}\n¿Estás cerrando la tienda?`, YES_NO_ANSWERS, storedBotToken);
                 return;
             }
             return await finishAsistencia(chatId, chatState, storedBotToken, chatStates);
@@ -192,7 +193,7 @@ module.exports = {
             chatState.pendingReminders = [...reminders];
             chatState.reminderAnswers = [];
             chatState.state = 'WAITING_FOR_REMINDER_CONFIRMATION';
-            await sendTelegramKeyboard(chatId, `🔔 Cierre · 1/${reminders.length}\n${reminders[0]}`, REMINDER_ANSWERS, storedBotToken);
+            await sendTelegramKeyboard(chatId, `🔔 ${chatState.nombre} · ${chatState.tienda}\nCierre · 1/${reminders.length}\n${reminders[0]}`, REMINDER_ANSWERS, storedBotToken);
             return;
         }
 
@@ -205,7 +206,7 @@ module.exports = {
                 if (chatState.pendingReminders.length > 0) {
                     // Show next reminder
                     const nextReminder = chatState.pendingReminders[0];
-                    await sendTelegramKeyboard(chatId, `🔔 Cierre · ${chatState.reminderAnswers.length + 1}/${chatState.reminderAnswers.length + chatState.pendingReminders.length}\n${nextReminder}`, REMINDER_ANSWERS, storedBotToken);
+                    await sendTelegramKeyboard(chatId, `🔔 ${chatState.nombre} · ${chatState.tienda}\nCierre · ${chatState.reminderAnswers.length + 1}/${chatState.reminderAnswers.length + chatState.pendingReminders.length}\n${nextReminder}`, REMINDER_ANSWERS, storedBotToken);
                     return;
                 } else {
                     // All reminders confirmed, finish

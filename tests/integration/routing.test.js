@@ -211,8 +211,9 @@ test('repetir comando retoma exactamente la pregunta y el estado pendientes', as
   await send('/marcar');
   expect(session()).toBe(operation);
   expect(session().state).toBe(state);
-  expect(session().prompt).toBe(prompt);
-  expect(sent.at(-1).reply_parameters).toEqual({ message_id: prompt.messageId });
+  expect(session().prompt.id).not.toBe(prompt.id);
+  expect(session().prompt.text).toBe(prompt.text);
+  expect(sent.at(-1).reply_markup.inline_keyboard).toBeDefined();
 });
 
 test('botón de un hilo propio anterior continúa sin alterar el nuevo hilo', async () => {

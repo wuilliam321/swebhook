@@ -5,7 +5,8 @@ const { callPagoMovilAPI, callCierreAPI, callCasheaAbonosAPI } = require('./api/
 const { callSpendingAPI } = require('./api/spending');
 const { callSalesReportAPI, callOutfitGeneratorAPI, callProductLookupAPI, callDepositoLookupAPI } = require('./api/inventory');
 const { callAsistenciaAPI } = require('./api/asistencia');
-const { sendAttendanceResult, sendTelegramMessage, sendOutfitPhoto, sendProductDetails, sendDepositoDetails } = require('./api/telegram');
+const { confirmAttendance } = require('./attendanceConfirmations');
+const { sendTelegramMessage, sendOutfitPhoto, sendProductDetails, sendDepositoDetails } = require('./api/telegram');
 const { buildOutfitSummary, normalizeBase64Image } = require('./outfit'); // Assuming moved to src/outfit.js
 const { sendReportViews } = require('./reports/reportViews');
 const { generateWeeklyReport } = require('./reports/weeklyDelivery');
@@ -130,24 +131,39 @@ function parseCasheaTotal(message) {
     return { total, count: casheaLines.length, lines: casheaLines };
 }
 
-async function notifyAttendanceSuccess(job, result, token) {
-    const { chatId } = job;
+async function processAttendance(job) {
+    const { nombre, tienda, accion, reminders, chatId, operationId, userId, jobType } = job;
+    const token = job.botToken || TELEGRAM_TOKEN;
+    const started = Date.now();
+    const event = { operationId, userId, chatId, jobType };
+    console.log(JSON.stringify({ ...event, event: 'job_started', waitMs: started - (job.queuedAt || started) }));
+    let result;
     try {
-        const summary = job.attendanceSummary || `✅ ${result.message}`;
-        if (job.attendanceMessageId) {
-            await sendAttendanceResult(chatId, summary, token, job.attendanceMessageId);
-        } else {
-            await sendTelegramMessage(chatId, summary, token);
-        }
+        result = await callAsistenciaAPI(nombre, tienda, accion, reminders, operationId);
     } catch (error) {
-        console.error(JSON.stringify({ event: 'attendance_confirmation_failed', chatId,
-            operationId: job.operationId, userId: job.userId, ...errorDetails(error) }));
-        await sendErrorNotice(chatId, `✅ Tu asistencia sí quedó registrada. ⚠️ Falló la confirmación: ${failureReason(error)}. No necesitas repetirla.`, token, job.operationId);
+        result = { success: false, message: error.message };
     }
+    const status = result.pending ? 'accepted' : result.success ? 'saved' : 'unknown';
+    updateAttendance(job, status);
+    console.log(JSON.stringify({ ...event, event: `attendance_${status}`,
+        durationMs: Date.now() - started }));
+    if (result.success) {
+        confirmAttendance(job, result, token);
+        return;
+    }
+    await sendErrorNotice(chatId, `⚠️ No pude confirmar el registro de asistencia. ${failureReason(new Error(result.message), 'el servicio de procesamiento')}. Revisa la planilla antes de repetir la solicitud; no se repetirá automáticamente.`, token, operationId);
 }
 
 async function processCommandQueue() {
-    return conversationContext.run(undefined, processNextJob);
+    const pending = [];
+    for (let index = 0; index < commandQueue.length;) {
+        if (commandQueue[index].jobType === 'asistencia') {
+            const [job] = commandQueue.splice(index, 1);
+            pending.push(conversationContext.run(undefined, processAttendance, job));
+        } else index++;
+    }
+    pending.push(conversationContext.run(undefined, processNextJob));
+    await Promise.all(pending);
 }
 
 async function processNextJob() {
@@ -165,9 +181,9 @@ async function processNextJob() {
     const token = botToken || TELEGRAM_TOKEN; // Use provided token or default
     let completed = false;
     const notifyFailure = result => {
-        const writes = ['gasto', 'asistencia'].includes(jobType);
+        const writes = jobType === 'gasto';
         const outcome = jobType === 'gasto' ? '⚠️ No pude confirmar el registro del gasto.'
-            : jobType === 'asistencia' ? '⚠️ No pude confirmar el registro de asistencia.' : '❌ No pude completar la consulta.';
+            : '❌ No pude completar la consulta.';
         const action = writes ? 'Revisa la planilla antes de repetir la solicitud; no se repetirá automáticamente.'
             : 'Puedes volver a enviar el comando.';
         return sendErrorNotice(chatId, `${outcome} ${failureReason(new Error(result.message), 'el servicio de procesamiento')}. ${action}`, token, currentJob.operationId);
@@ -347,26 +363,7 @@ async function processNextJob() {
             }
         }
 
-        if (jobType === 'asistencia') {
-            console.log('Processing asistencia job...');
-            const { nombre, tienda, accion, reminders } = currentJob;
-            const result = await callAsistenciaAPI(nombre, tienda, accion, reminders);
-
-            if (result.success) {
-                completed = true;
-                updateAttendance(currentJob, 'saved');
-                console.log(`Asistencia job for ${nombre} completed.`);
-                console.log(JSON.stringify({ event: 'attendance_saved', chatId, operationId: currentJob.operationId,
-                    userId: currentJob.userId }));
-                void notifyAttendanceSuccess(currentJob, result, token).catch(error =>
-                    console.error(JSON.stringify({ event: 'attendance_notification_failed', ...errorDetails(error) })));
-            } else {
-                updateAttendance(currentJob, 'unknown');
-                await notifyFailure(result);
-            }
-        }
     } catch (errorOutcome) {
-        if (jobType === 'asistencia' && !completed) updateAttendance(currentJob, 'unknown');
         console.error(`Job for ${originalMessageText} failed:`, errorOutcome);
 
         // Handle gasto errors as before

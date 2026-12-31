@@ -21,8 +21,7 @@ const sheetUrl = `https://sheets.googleapis.com/v4/spreadsheets/${REIMBURSEMENTS
 const cacheDuration = 24 * 60 * 60 * 1000;
 let optionsCache;
 let optionsRequest;
-let employeesCache;
-let employeesRequest;
+const { cacheList } = require('../attendanceStorage');
 let headersReadyUntil = 0;
 let headersRequest;
 let sheetIdCache;
@@ -65,22 +64,14 @@ async function getOptions() {
     return optionsRequest;
 }
 
-async function getEmployees(token) {
-    if (employeesCache && Date.now() < employeesCache.expiresAt) return employeesCache.value;
-    if (!employeesRequest) {
-        employeesRequest = (async () => {
-            const access = token || await accessToken();
-            const response = await axios.get(`${sheetUrl}/values/${encodeURIComponent('Cuentas!M:M')}`, {
-                headers: { Authorization: `Bearer ${access}` }
-            });
-            const value = (response.data.values || []).flat().map(item => String(item).trim())
-                .filter(item => item && item.toLowerCase() !== 'empleados');
-            employeesCache = { value, expiresAt: Date.now() + cacheDuration };
-            return value;
-        })().finally(() => { employeesRequest = null; });
-    }
-    return employeesRequest;
-}
+const getEmployees = cacheList('employees', async token => {
+    const access = token || await accessToken({ timeout: 7000 });
+    const response = await axios.get(`${sheetUrl}/values/${encodeURIComponent('Cuentas!M:M')}`, {
+        headers: { Authorization: `Bearer ${access}` }, timeout: 7000
+    });
+    return (response.data.values || []).flat().map(item => String(item).trim())
+        .filter(item => item && item.toLowerCase() !== 'empleados');
+});
 
 function normalizeDate(value) {
     const text = String(value || '').trim();
