@@ -65,13 +65,13 @@ async function getOptions() {
 }
 
 const getEmployees = cacheList('employees', async token => {
-    const access = token || await accessToken({ timeout: 7000 });
+    const access = token || await accessToken({ timeout: 15000 });
     const response = await axios.get(`${sheetUrl}/values/${encodeURIComponent('Cuentas!M:M')}`, {
-        headers: { Authorization: `Bearer ${access}` }, timeout: 7000
+        headers: { Authorization: `Bearer ${access}` }, timeout: 45000
     });
     return (response.data.values || []).flat().map(item => String(item).trim())
         .filter(item => item && item.toLowerCase() !== 'empleados');
-});
+}, 61000);
 
 function normalizeDate(value) {
     const text = String(value || '').trim();

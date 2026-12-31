@@ -34,7 +34,7 @@ function pendingConfirmations() {
   return fs.readdirSync(directory).filter(key => /^confirmation-[a-f0-9]+$/.test(key)).map(read).filter(Boolean);
 }
 
-function cacheList(key, load) {
+function cacheList(key, load, timeoutMs = 15000) {
   let cached;
   let request;
   let fallback = read(key);
@@ -45,7 +45,7 @@ function cacheList(key, load) {
     let timer;
     try {
       const deadline = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Cache timeout')), 15000);
+        timer = setTimeout(() => reject(new Error('Cache timeout')), timeoutMs);
       });
       const values = await Promise.race([load(arg), deadline]);
       if (!values.length && key === 'employees') throw new Error('Lista de empleados vacía');
