@@ -86,11 +86,28 @@ function selectionFeedback(state, value) {
 
 function attendanceFeedback(state, value) {
     if (value === CANCEL_BUTTON) return '⏳ Cancelando…';
-    const final = (state.state === 'WAITING_FOR_REMINDER_CONFIRMATION' && state.pendingReminders.length === 1) ||
-        state.state === 'WAITING_FOR_OPENING' ||
-        (state.state === 'WAITING_FOR_CLOSING' && value === '❌ No') ||
-        (state.state === 'WAITING_FOR_ASISTENCIA_ACTION' && ['🍽️ Inicia de Descanso', '🔙 Fin de Descanso'].includes(value));
-    return final ? '⏳ Guardando asistencia…' : '✅ Selección recibida.';
+    switch (state.state) {
+        case 'WAITING_FOR_EMPLOYEE_NAME':
+            return `👤 ${value.slice(0, 80)} · Elige la tienda`;
+        case 'WAITING_FOR_STORE':
+            return `📍 ${value} · Elige la acción`;
+        case 'WAITING_FOR_ASISTENCIA_ACTION':
+            if (value === '☀️ Entrada') return '☀️ Entrada · Confirma si abres la tienda';
+            if (value === '🌙 Salida') return '🌙 Salida · Confirma si cierras la tienda';
+            return `${value} · Guardando…`;
+        case 'WAITING_FOR_CLOSING':
+            if (value === '✅ Sí') return '🔔 Cierre · Revisando recordatorios…';
+            return '🌙 Salida · Guardando…';
+        case 'WAITING_FOR_OPENING':
+            return '☀️ Entrada · Guardando…';
+        case 'WAITING_FOR_REMINDER_CONFIRMATION': {
+            const current = state.reminderAnswers.length + 1;
+            const total = state.reminderAnswers.length + state.pendingReminders.length;
+            return `🔔 ${current}/${total} · ${current === total ? 'Guardando salida…' : value}`;
+        }
+        default:
+            return '✅ Selección recibida.';
+    }
 }
 
 function expiredAttendance(operation) {
@@ -221,10 +238,6 @@ async function telegramUpdate(req) {
                 }
             }
             session.owner.current = session;
-            if (knownCommand && session.command === '/marcar' &&
-                owner.operations.some(item => item.attendances?.some(receipt => receipt.status === 'processing'))) {
-                return notify('⏳ Tu asistencia ya está procesándose. No necesitas repetirla.');
-            }
             if (knownCommand && session.state) {
                 logEvent('operation_resumed', { command: session.command });
                 if (session.command === '/marcar' && session.prompt?.keyboard) {

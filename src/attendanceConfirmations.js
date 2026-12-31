@@ -27,6 +27,12 @@ async function checkStatus(receipt, token) {
   }
 }
 
+function statusDelay(receipt, attempt) {
+  if (receipt.failures) return Math.min(60000, 2000 * 2 ** Math.min(receipt.failures, 5));
+  if (receipt.delayed) return 15000;
+  return attempt <= 30 ? 1000 : 5000;
+}
+
 async function deliver(receipt, token, attempt = 1) {
   const { chatId, operationId, messageId, summary } = receipt;
   const started = Date.now();
@@ -43,8 +49,7 @@ async function deliver(receipt, token, attempt = 1) {
         receipt.notified = phase;
         persist(receipt);
       }
-      const delay = Math.min(60000, 2000 * 2 ** Math.min(attempt - 1, 5));
-      setTimeout(() => deliver(receipt, token, attempt + 1), delay).unref();
+      setTimeout(() => deliver(receipt, token, attempt + 1), statusDelay(receipt, attempt)).unref();
       return;
     }
     if (messageId) await sendAttendanceResult(chatId, summary, token, messageId);

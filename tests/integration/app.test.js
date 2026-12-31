@@ -558,7 +558,7 @@ test('7/7 reconoce pulsaciones y guarda sin esperar 429 de confirmación ni bloq
     expect(finishSave).toBeDefined();
     const recent = axios.post.mock.calls.slice(callsBefore);
     expect(recent[0][0]).toContain('/answerCallbackQuery');
-    expect(recent[0][1].text).toBe('⏳ Guardando asistencia…');
+    expect(recent[0][1].text).toBe('🔔 7/7 · Guardando salida…');
     expect(recent.some(([url]) => url.endsWith('/sendMessage'))).toBe(false);
     expect(recent.some(([url]) => url.endsWith('/editMessageReplyMarkup'))).toBe(false);
     await click(0, 1, finalPrompt);
@@ -774,7 +774,7 @@ test('reembolso distingue espera y éxito sin solicitar reply sobre avisos', asy
   expect(sent.at(-1).reply_parameters).toBeUndefined();
 });
 
-test('un reporte en curso no demora asistencia y repetir el comando durante guardado no abre otro marcado', async () => {
+test('la misma cuenta completa otro marcado aunque el primero y un reporte sigan en curso', async () => {
   let finishReport;
   generateWeeklyReport.mockImplementationOnce(() => new Promise(resolve => { finishReport = resolve; }));
   await send('/report', 2);
@@ -786,9 +786,19 @@ test('un reporte en curso no demora asistencia y repetir el comando durante guar
   for (const index of [0, 0, 1]) await click(index);
   expect(callAsistenciaAPI).toHaveBeenCalledTimes(1);
   await send('/marcar');
-  expect(sent.at(-1).text).toContain('procesándose');
-  expect(session().state).toBeUndefined();
+  expect(session().state.state).toBe('WAITING_FOR_EMPLOYEE_NAME');
+  const secondMessage = session().prompt.messageId;
+  for (const index of [1, 1, 1]) await click(index);
+  await flush();
+  expect(callAsistenciaAPI).toHaveBeenCalledTimes(2);
+  const [first, second] = callAsistenciaAPI.mock.calls;
+  expect(second[4]).not.toBe(first[4]);
+  expect(sent.at(-1).message_id).toBe(secondMessage);
+  expect(sent.at(-1).text).toContain('Maryory · History');
   finishSave({ success: true, message: 'registrado' });
+  await flush();
+  expect(sent.at(-1).message_id).not.toBe(secondMessage);
+  expect(sent.at(-1).text).toContain('Ana · Rodeo');
   finishReport('Reporte');
   await flush();
 });
@@ -827,7 +837,7 @@ test('cola persistente confirma recepción, avisa una sola demora y reconoce la 
     await jest.advanceTimersByTimeAsync(14000);
     expect(sent.filter(item => item.text.includes('Avisa al encargado'))).toHaveLength(1);
     expect(sent.some(item => item.text.includes('Inicio de descanso registrado'))).toBe(false);
-    await jest.advanceTimersByTimeAsync(16000);
+    await jest.advanceTimersByTimeAsync(21000);
     expect(sent.at(-1).text).toContain('Inicio de descanso registrado');
     expect(sent.at(-1).message_id).toBe(last.messageId);
     await click(1, 1, last);
@@ -849,4 +859,36 @@ test('sin copia de Firebase conserva el cierre y exige los recordatorios tras re
   expect(callAsistenciaAPI).not.toHaveBeenCalled();
   await click(0, 1, closing);
   expect(session().state.pendingReminders).toEqual(['Caja', 'Luces']);
+});
+
+
+test('cada toque devuelve un aviso contextual antes de la edición', async () => {
+  await send('/marcar');
+  for (const [index, text] of [[0, 'Ana'], [1, 'History'], [3, 'Salida'], [0, 'recordatorios'], [0, '1/2'], [1, '2/2']]) {
+    const start = axios.post.mock.calls.length;
+    await click(index);
+    const calls = axios.post.mock.calls.slice(start);
+    expect(calls[0][0]).toMatch(/answerCallbackQuery$/);
+    expect(calls[0][1].text).toContain(text);
+    expect(calls.filter(([url]) => url.endsWith('/answerCallbackQuery'))).toHaveLength(1);
+  }
+});
+
+test('detecta una escritura de 15,4 segundos en la siguiente consulta local sin repetir el POST', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+  try {
+    const start = Date.now();
+    callAsistenciaAPI.mockResolvedValueOnce({ success: true, pending: true });
+    attendanceStatus.mockImplementation(async () => Date.now() - start >= 15400 ? 'saved' : 'queued');
+    await send('/marcar');
+    for (const index of [0, 0, 1]) await click(index);
+    await flush();
+    await jest.advanceTimersByTimeAsync(15400);
+    expect(sent.at(-1).text).toContain('Marcado recibido');
+    await jest.advanceTimersByTimeAsync(600);
+    expect(sent.at(-1).text).toContain('Inicio de descanso registrado');
+    expect(callAsistenciaAPI).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
 });
